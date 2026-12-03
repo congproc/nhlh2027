@@ -513,10 +513,24 @@ button,
 .status-pill.is-demo { background: var(--warn-soft); color: var(--warn); }
 
 .status-dot {
+  position: relative;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentColor;
+}
+
+.status-pill.is-live .status-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+  animation: livePulse 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.btn.is-loading .icon {
+  animation: spinIcon 0.75s linear infinite;
 }
 
 .deadline-pill {
@@ -829,7 +843,9 @@ button,
   width: 100%;
   min-inline-size: 0;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: itemEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--stagger, 0ms);
 }
 
 .dept-plot.is-two-col .dept-row {
@@ -841,6 +857,11 @@ button,
 .dept-row:hover {
   background: var(--surface-subtle);
   border-color: var(--border);
+  transform: translateX(2px);
+}
+
+.dept-row:active {
+  transform: scale(0.992);
 }
 
 .dept-row.is-zero {
@@ -876,8 +897,21 @@ button,
   min-inline-size: 0;
 }
 
-.bar-seg-savory { background: var(--brand); height: 100%; transition: width 260ms ease; }
-.bar-seg-veg { background: var(--veg); height: 100%; transition: width 260ms ease; }
+.bar-seg-savory {
+  background: var(--brand);
+  height: 100%;
+  transform-origin: left center;
+  animation: barReveal 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--stagger, 0ms);
+}
+
+.bar-seg-veg {
+  background: var(--veg);
+  height: 100%;
+  transform-origin: left center;
+  animation: barReveal 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger, 0ms) + 40ms);
+}
 
 .dept-val-group {
   display: flex;
@@ -927,12 +961,17 @@ button,
   margin-inline: -0.6rem;
   text-align: left;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .role-row:hover {
   background: var(--surface-subtle);
   border-color: var(--border);
+  transform: translateX(2px);
+}
+
+.role-row:active {
+  transform: scale(0.992);
 }
 
 .role-top {
@@ -948,7 +987,13 @@ button,
 .role-stats strong { color: var(--ink); }
 
 .role-track { height: 8px; border-radius: 999px; background: #ece9e3; overflow: hidden; }
-.role-fill { height: 100%; border-radius: 999px; transition: width 260ms ease; }
+.role-fill {
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+  animation: barReveal 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--stagger, 0ms);
+}
 
 .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
 .swatch.is-savory { background: var(--brand); }
@@ -965,7 +1010,12 @@ button,
   .menu-donut-wrap { grid-template-columns: 1fr; justify-items: center; gap: 1rem; }
 }
 
-.donut-svg { width: 148px; height: 148px; display: block; }
+.donut-svg {
+  width: 148px;
+  height: 148px;
+  display: block;
+  animation: donutSpinIn 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
 .menu-legend { display: flex; flex-direction: column; gap: 0.6rem; width: 100%; }
 
 .menu-item {
@@ -980,10 +1030,18 @@ button,
   cursor: pointer;
   width: 100%;
   text-align: left;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.menu-item:hover { border-color: var(--border-strong); background: var(--surface); }
+.menu-item:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  transform: translateY(-1px);
+}
+
+.menu-item:active {
+  transform: scale(0.99);
+}
 
 .menu-item-left { display: flex; align-items: center; gap: 0.6rem; }
 .menu-item-title { font-size: 0.85rem; font-weight: 600; color: var(--ink); display: block; }
@@ -1292,6 +1350,14 @@ button,
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  transition: border-color 150ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: itemEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--stagger, 0ms);
+}
+
+.seat-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
 }
 
 .seat-card.has-veg { border-color: var(--veg-border); }
@@ -1674,21 +1740,46 @@ dialog::backdrop {
 }
 
 /* ==================== MOTION & PRINT ==================== */
+@keyframes livePulse {
+  0% { transform: scale(1); opacity: 0.6; }
+  70% { transform: scale(2.5); opacity: 0; }
+  100% { transform: scale(2.5); opacity: 0; }
+}
+
+@keyframes spinIcon {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes barReveal {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes donutSpinIn {
+  from { opacity: 0; transform: rotate(-16deg) scale(0.94); }
+  to { opacity: 1; transform: rotate(0deg) scale(1); }
+}
+
+@keyframes itemEnter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @keyframes fadeInPanel {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes fadeSlideUp {
-  from { opacity: 0; transform: translateY(8px) scale(0.99); }
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 }
 
@@ -1701,5 +1792,4 @@ dialog::backdrop {
   .app-shell { padding: 0; max-inline-size: none; }
   .topbar, .card, .summary-strip, .seat-card { box-shadow: none; break-inside: avoid; }
   .table-wrapper { max-block-size: none; overflow: visible; }
-  .seat-card { content-visibility: visible; }
 }
