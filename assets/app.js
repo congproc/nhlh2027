@@ -5,8 +5,8 @@
   const ORG = window.NHLH27_ORG;
 
   const STORAGE_KEYS = {
-    API_URL: 'nhlh27_api_url',
     SEATS: 'nhlh27_seats_per_table',
+    PIN_PERSIST: 'nhlh27_hr_pin_device',
     PIN_SESSION: 'nhlh27_hr_pin',
     MODE_SESSION: 'nhlh27_mode',
   };
@@ -631,10 +631,10 @@
     }
   }
 
-  async function fetchLiveData(apiUrl, pin, silent) {
+  async function fetchLiveData(apiUrl, pin, silent, rememberDevice) {
     const cleanUrl = String(apiUrl || '').trim();
     const cleanPin = String(pin || '').trim();
-    if (!cleanUrl) throw new Error('Chưa cấu hình Apps Script Web App URL.');
+    if (!cleanUrl) throw new Error('Chưa cấu hình Apps Script Web App URL trong config.js.');
     if (!cleanPin) throw new Error('Vui lòng nhập mã PIN truy cập.');
 
     let res;
@@ -668,9 +668,13 @@
     state.mode = 'live';
     state.apiUrl = cleanUrl;
     state.pin = cleanPin;
-    localStorage.setItem(STORAGE_KEYS.API_URL, cleanUrl);
     sessionStorage.setItem(STORAGE_KEYS.PIN_SESSION, cleanPin);
     sessionStorage.setItem(STORAGE_KEYS.MODE_SESSION, 'live');
+    if (rememberDevice === true) {
+      localStorage.setItem(STORAGE_KEYS.PIN_PERSIST, cleanPin);
+    } else if (rememberDevice === false) {
+      localStorage.removeItem(STORAGE_KEYS.PIN_PERSIST);
+    }
 
     applyPayload(json);
     updateAutoRefreshTimer();
@@ -708,6 +712,7 @@
     state.enrichedRecords = [];
     sessionStorage.removeItem(STORAGE_KEYS.PIN_SESSION);
     sessionStorage.removeItem(STORAGE_KEYS.MODE_SESSION);
+    localStorage.removeItem(STORAGE_KEYS.PIN_PERSIST);
 
     $('dashboard-screen').classList.add('hidden');
     $('auth-screen').classList.remove('hidden');
@@ -1456,17 +1461,16 @@
       const errBox = $('auth-error');
       const submitBtn = $('auth-submit-btn');
       const pin = $('pin-input').value.trim();
-      const apiUrl = $('auth-api-url').value.trim() || state.apiUrl;
+      const remember = Boolean($('remember-device') && $('remember-device').checked);
 
       errBox.classList.add('hidden');
       submitBtn.disabled = true;
       submitBtn.querySelector('span').textContent = 'Đang tải...';
       try {
-        await fetchLiveData(apiUrl, pin, false);
+        await fetchLiveData(state.apiUrl, pin, false, remember);
       } catch (err) {
         errBox.textContent = err && err.message ? err.message : 'Không thể kết nối tới Apps Script.';
         errBox.classList.remove('hidden');
-        if (!apiUrl) $('auth-api-details').open = true;
       } finally {
         submitBtn.disabled = false;
         submitBtn.querySelector('span').textContent = 'Đăng nhập';
@@ -1596,8 +1600,7 @@
 
   // ==================== INIT ====================
   async function init() {
-    const savedUrl = localStorage.getItem(STORAGE_KEYS.API_URL);
-    state.apiUrl = (savedUrl != null && savedUrl.trim() !== '') ? savedUrl.trim() : String(CONFIG.API_URL || '').trim();
+    state.apiUrl = String(CONFIG.API_URL || '').trim();
 
     const savedSeats = Number(localStorage.getItem(STORAGE_KEYS.SEATS));
     if (savedSeats === 8 || savedSeats === 10 || savedSeats === 12) {
@@ -1617,17 +1620,26 @@
     }
 
     $('auth-countdown').textContent = getDeadlineText();
-    $('auth-api-url').value = state.apiUrl;
-    if (!state.apiUrl) $('auth-api-details').open = true;
 
+    // Tự động đăng nhập lại nếu thiết bị đã ghi nhớ PIN hoặc đang trong phiên mở
+    const persistedPin = localStorage.getItem(STORAGE_KEYS.PIN_PERSIST);
+    const sessionPin = sessionStorage.getItem(STORAGE_KEYS.PIN_SESSION);
     const savedMode = sessionStorage.getItem(STORAGE_KEYS.MODE_SESSION);
-    const savedPin = sessionStorage.getItem(STORAGE_KEYS.PIN_SESSION);
-    if (savedMode === 'live' && savedPin && state.apiUrl) {
+    const autoPin = persistedPin || (savedMode === 'live' ? sessionPin : '');
+
+    if (autoPin && state.apiUrl) {
+      const submitBtn = $('auth-submit-btn');
+      submitBtn.disabled = true;
+      submitBtn.querySelector('span').textContent = 'Đang tự động đăng nhập...';
       try {
-        await fetchLiveData(state.apiUrl, savedPin, true);
+        await fetchLiveData(state.apiUrl, autoPin, true);
         return;
       } catch (e) {
+        localStorage.removeItem(STORAGE_KEYS.PIN_PERSIST);
         sessionStorage.removeItem(STORAGE_KEYS.PIN_SESSION);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.querySelector('span').textContent = 'Đăng nhập';
       }
     } else if (savedMode === 'demo') {
       enterDemoMode();
