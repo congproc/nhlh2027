@@ -1369,6 +1369,64 @@ select {
   color: var(--veg);
 }
 
+.seat-role-tag {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.seat-role-ctv {
+  background: var(--slate-soft);
+  color: var(--slate);
+}
+
+.seat-role-huutri {
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-border);
+  color: var(--warn);
+}
+
+.seat-role-thuviec {
+  background: var(--surface-hover);
+  color: var(--ink-secondary);
+}
+
+.seating-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.veg-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 28px;
+  padding: 0 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.veg-toggle-btn:hover {
+  border-color: var(--veg);
+  color: var(--veg);
+}
+
+.veg-toggle-btn.is-active {
+  background: var(--veg-soft);
+  border-color: var(--veg);
+  color: var(--veg);
+  font-weight: 600;
+}
+
 .app-footer {
   margin-block-start: 1.65rem;
   padding-block-start: 0.9rem;

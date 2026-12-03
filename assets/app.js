@@ -43,6 +43,7 @@
     seatingFilters: {
       search: '',
       division: '',
+      role: '',
       vegOnly: false,
     },
     sort: {
@@ -368,66 +369,93 @@
     return Array.from(map.values());
   }
 
-  // ==================== PROXIMITY-BASED TABLE SEATING ALGORITHM ====================
+  // ==================== PROXIMITY & ROLE-AWARE TABLE SEATING ====================
+  function annotateProximityClusters(list, keyPrefix) {
+    const sorted = list.slice().sort(function (a, b) {
+      return (a.tsMs - b.tsMs) || (a.rowNumber - b.rowNumber);
+    });
+    let clusterIdx = 0;
+    const tagged = sorted.map(function (person, i) {
+      const prev = i > 0 ? sorted[i - 1] : null;
+      const gapPrev = (prev && person.tsMs && prev.tsMs) ? Math.abs(person.tsMs - prev.tsMs) : Infinity;
+      if (gapPrev > PROXIMITY_CLUSTER_MS) clusterIdx += 1;
+      return { person: person, clusterKey: keyPrefix + '#' + clusterIdx };
+    });
+    const sizes = {};
+    tagged.forEach(function (t) { sizes[t.clusterKey] = (sizes[t.clusterKey] || 0) + 1; });
+    return tagged.map(function (t) {
+      return {
+        person: t.person,
+        inCluster: sizes[t.clusterKey] >= 2,
+        clusterSize: sizes[t.clusterKey],
+      };
+    });
+  }
+
   function buildSeatingPlan(validRecords, seatsPerTable) {
     const capacity = Math.max(6, Math.min(16, Number(seatsPerTable) || 10));
     const divOrder = {};
     ORG.DIVISIONS.forEach(function (d, idx) { divOrder[d.id] = idx; });
 
-    // 1. Gom theo Bộ phận, sắp xếp theo thời gian nộp để giữ nhóm đăng ký sát giờ ngồi cạnh nhau
+    const fullTables = [];
+    const remaindersByDiv = new Map();
+
+    // 1. Cán bộ hưu trí: nếu >= 4 người -> xếp riêng bàn tri ân Cán bộ hưu trí (ưu tiên đầu sảnh).
+    //    Nếu < 4 người -> giữ ngồi cùng đơn vị đã đăng ký để tránh lẻ bàn, vẫn gắn nhãn Hưu trí.
+    const retirees = validRecords.filter(function (r) { return r.role === ROLE_KEYS.HUUTRI; });
+    const separateRetirees = retirees.length >= 4;
+    const pool = separateRetirees
+      ? validRecords.filter(function (r) { return r.role !== ROLE_KEYS.HUUTRI; })
+      : validRecords.slice();
+
+    if (separateRetirees) {
+      const annotatedRetirees = annotateProximityClusters(retirees, 'huutri');
+      for (let i = 0; i < annotatedRetirees.length; i += capacity) {
+        const chunk = annotatedRetirees.slice(i, i + capacity);
+        fullTables.push({
+          divisionId: 'ban-lanh-dao',
+          divisionShort: 'Cán bộ hưu trí',
+          divisionOrder: 0.5,
+          primaryDept: 'Cán bộ hưu trí Công ty',
+          cohortTag: 'Hưu trí',
+          deptPart: Math.floor(i / capacity) + 1,
+          isMixed: false,
+          members: chunk,
+        });
+      }
+    }
+
+    // 2. Gom theo Bộ phận, sau đó xét Thành phần:
+    //    - Bộ phận có >= 4 Cộng tác viên -> tách thành 2 nhóm tự nhiên: (CBNV + Thử việc) và (CTV)
+    //    - Bộ phận có 1-3 CTV -> giữ ngồi chung cùng đơn vị (gắn nhãn CTV)
+    //    - Nhân viên thử việc luôn đi cùng CBNV của phòng để dễ hòa nhập
     const byDept = new Map();
-    validRecords.forEach(function (r) {
+    pool.forEach(function (r) {
       const key = r.department || '(Chưa chọn)';
       if (!byDept.has(key)) byDept.set(key, []);
       byDept.get(key).push(r);
     });
 
-    const fullTables = [];
-    const remaindersByDiv = new Map();
-
-    byDept.forEach(function (members, deptName) {
-      const sorted = members.slice().sort(function (a, b) {
-        return (a.tsMs - b.tsMs) || (a.rowNumber - b.rowNumber);
-      });
-
-      // Gắn nhãn cụm đăng ký sát giờ (<= 3 phút) trong cùng bộ phận
-      let clusterIdx = 0;
-      const tagged = sorted.map(function (person, i) {
-        const prev = i > 0 ? sorted[i - 1] : null;
-        const gapPrev = (prev && person.tsMs && prev.tsMs) ? Math.abs(person.tsMs - prev.tsMs) : Infinity;
-        if (gapPrev > PROXIMITY_CLUSTER_MS) clusterIdx += 1;
-        return {
-          person: person,
-          clusterKey: deptName + '#' + clusterIdx,
-        };
-      });
-
-      const clusterSizes = {};
-      tagged.forEach(function (t) { clusterSizes[t.clusterKey] = (clusterSizes[t.clusterKey] || 0) + 1; });
-      const annotated = tagged.map(function (t) {
-        return {
-          person: t.person,
-          inCluster: clusterSizes[t.clusterKey] >= 2,
-          clusterSize: clusterSizes[t.clusterKey],
-        };
-      });
-
-      const div = ORG.getDivisionForDepartment(deptName);
+    function pushCohort(deptName, div, members, cohortKey, cohortLabel) {
+      const annotated = annotateProximityClusters(members, deptName + '|' + cohortKey);
       let cursor = 0;
-      let deptTablePart = 1;
+      let part = 1;
+      const displayDept = cohortLabel ? deptName + ' (' + cohortLabel + ')' : deptName;
+
       while (annotated.length - cursor >= capacity) {
-        const chunk = annotated.slice(cursor, cursor + capacity);
         fullTables.push({
           divisionId: div.id,
           divisionShort: div.shortName,
           divisionOrder: divOrder[div.id] != null ? divOrder[div.id] : 99,
-          primaryDept: deptName,
-          deptPart: deptTablePart,
+          primaryDept: displayDept,
+          cohortKey: cohortKey,
+          cohortTag: cohortLabel || '',
+          deptPart: part,
           isMixed: false,
-          members: chunk,
+          members: annotated.slice(cursor, cursor + capacity),
         });
         cursor += capacity;
-        deptTablePart += 1;
+        part += 1;
       }
 
       if (cursor < annotated.length) {
@@ -437,33 +465,63 @@
           divisionId: div.id,
           divisionShort: div.shortName,
           divisionOrder: divOrder[div.id] != null ? divOrder[div.id] : 99,
-          department: deptName,
+          department: displayDept,
+          cohortKey: cohortKey,
+          cohortTag: cohortLabel || '',
           members: rem,
         });
       }
+    }
+
+    byDept.forEach(function (members, deptName) {
+      const div = ORG.getDivisionForDepartment(deptName);
+      const ctvMembers = members.filter(function (r) { return r.role === ROLE_KEYS.CTV; });
+      const coreMembers = members.filter(function (r) { return r.role !== ROLE_KEYS.CTV; });
+
+      if (ctvMembers.length >= 4 && coreMembers.length > 0) {
+        pushCohort(deptName, div, coreMembers, 'core', '');
+        pushCohort(deptName, div, ctvMembers, 'ctv', 'CTV');
+      } else if (ctvMembers.length >= 4 && coreMembers.length === 0) {
+        pushCohort(deptName, div, ctvMembers, 'ctv', 'CTV');
+      } else {
+        pushCohort(deptName, div, members, 'core', '');
+      }
     });
 
-    // 2. Ghép phần dư trong CÙNG KHỐI bằng First-Fit Decreasing (không xé lẻ nhóm bộ phận)
+    // 3. Ghép phần dư trong CÙNG KHỐI: ưu tiên ghép cùng Thành phần (CTV với CTV, CBNV với CBNV) trước
     const divPackedTables = [];
     remaindersByDiv.forEach(function (chunks, divId) {
       chunks.sort(function (a, b) { return b.members.length - a.members.length; });
       const bins = [];
 
       chunks.forEach(function (chunk) {
-        let placed = false;
+        let bestIdx = -1;
+        // Ưu tiên 1: cùng cohortKey (CTV với CTV, CBNV với CBNV)
         for (let i = 0; i < bins.length; i++) {
-          if (bins[i].members.length + chunk.members.length <= capacity) {
-            bins[i].members = bins[i].members.concat(chunk.members);
-            bins[i].depts.push(chunk.department);
-            placed = true;
+          if (bins[i].cohortKey === chunk.cohortKey && bins[i].members.length + chunk.members.length <= capacity) {
+            bestIdx = i;
             break;
           }
         }
-        if (!placed) {
+        // Ưu tiên 2: cùng Khối nếu không có bin cùng cohortKey vừa chỗ
+        if (bestIdx === -1) {
+          for (let i = 0; i < bins.length; i++) {
+            if (bins[i].members.length + chunk.members.length <= capacity) {
+              bestIdx = i;
+              break;
+            }
+          }
+        }
+        if (bestIdx >= 0) {
+          bins[bestIdx].members = bins[bestIdx].members.concat(chunk.members);
+          bins[bestIdx].depts.push(chunk.department);
+          if (bins[bestIdx].cohortKey !== chunk.cohortKey) bins[bestIdx].cohortKey = 'mixed';
+        } else {
           bins.push({
             divisionId: divId,
             divisionShort: chunk.divisionShort,
             divisionOrder: chunk.divisionOrder,
+            cohortKey: chunk.cohortKey,
             depts: [chunk.department],
             members: chunk.members.slice(),
           });
@@ -473,7 +531,7 @@
       bins.forEach(function (b) { divPackedTables.push(b); });
     });
 
-    // 3. Ghép thêm các bàn quá lẻ (<= nửa bàn) giữa các Khối gần nhau để tránh bàn trống nhiều ghế
+    // 4. Ghép các bàn lẻ nhỏ (<= nửa bàn) giữa các Khối, ưu tiên cùng Thành phần (VD: CTV dư giữa các phòng HDV)
     const finalizedPartial = [];
     const tinyBins = [];
     divPackedTables.forEach(function (b) {
@@ -484,19 +542,32 @@
     tinyBins.sort(function (a, b) { return b.members.length - a.members.length; });
     const crossBins = [];
     tinyBins.forEach(function (tb) {
-      let placed = false;
+      let bestIdx = -1;
       for (let i = 0; i < crossBins.length; i++) {
-        if (crossBins[i].members.length + tb.members.length <= capacity) {
-          crossBins[i].members = crossBins[i].members.concat(tb.members);
-          crossBins[i].depts = crossBins[i].depts.concat(tb.depts);
-          if (crossBins[i].divisionId !== tb.divisionId) {
-            crossBins[i].divisionShort = 'Ghép liên khối';
-          }
-          placed = true;
+        if (crossBins[i].cohortKey === tb.cohortKey && crossBins[i].members.length + tb.members.length <= capacity) {
+          bestIdx = i;
           break;
         }
       }
-      if (!placed) crossBins.push(tb);
+      if (bestIdx === -1) {
+        for (let i = 0; i < crossBins.length; i++) {
+          if (crossBins[i].members.length + tb.members.length <= capacity) {
+            bestIdx = i;
+            break;
+          }
+        }
+      }
+      if (bestIdx >= 0) {
+        crossBins[bestIdx].members = crossBins[bestIdx].members.concat(tb.members);
+        crossBins[bestIdx].depts = crossBins[bestIdx].depts.concat(tb.depts);
+        if (crossBins[bestIdx].divisionId !== tb.divisionId) {
+          crossBins[bestIdx].divisionShort = crossBins[bestIdx].cohortKey === 'ctv' && tb.cohortKey === 'ctv'
+            ? 'Cộng tác viên'
+            : 'Ghép liên khối';
+        }
+      } else {
+        crossBins.push(tb);
+      }
     });
 
     const allTables = fullTables.concat(
@@ -507,13 +578,13 @@
           divisionShort: b.divisionShort,
           divisionOrder: b.divisionOrder,
           primaryDept: uniqueDepts.length === 1 ? uniqueDepts[0] : uniqueDepts.join(' + '),
+          cohortTag: b.cohortKey === 'ctv' ? 'CTV' : '',
           isMixed: uniqueDepts.length > 1,
           members: b.members,
         };
       })
     );
 
-    // Sắp xếp bàn theo Khối -> tên bộ phận -> thứ tự phần
     allTables.sort(function (a, b) {
       if (a.divisionOrder !== b.divisionOrder) return a.divisionOrder - b.divisionOrder;
       if (a.isMixed !== b.isMixed) return a.isMixed ? 1 : -1;
@@ -525,7 +596,11 @@
     return allTables.map(function (t, idx) {
       const vegCount = t.members.filter(function (m) { return m.person.menu === 'Ăn chay'; }).length;
       const savoryCount = t.members.length - vegCount;
-      const clusterCount = t.members.filter(function (m) { return m.inCluster; }).length;
+      const roleSet = new Set(t.members.map(function (m) { return m.person.role; }));
+      const ctvCount = t.members.filter(function (m) { return m.person.role === ROLE_KEYS.CTV; }).length;
+      const huutriCount = t.members.filter(function (m) { return m.person.role === ROLE_KEYS.HUUTRI; }).length;
+      const thuviecCount = t.members.filter(function (m) { return m.person.role === ROLE_KEYS.THUVIEC; }).length;
+
       return {
         tableNo: idx + 1,
         label: 'Bàn ' + String(idx + 1).padStart(2, '0'),
@@ -536,7 +611,10 @@
         capacity: capacity,
         savoryCount: savoryCount,
         vegCount: vegCount,
-        clusterCount: clusterCount,
+        ctvCount: ctvCount,
+        huutriCount: huutriCount,
+        thuviecCount: thuviecCount,
+        roles: Array.from(roleSet),
         members: t.members,
       };
     });
@@ -655,9 +733,11 @@
     const deptSel = $('filter-dept');
     const roleSel = $('filter-role');
     const seatDivSel = $('seating-division');
+    const seatRoleSel = $('seating-role');
     const prevDept = state.filters.department;
     const prevRole = state.filters.role;
     const prevSeatDiv = state.seatingFilters.division;
+    const prevSeatRole = state.seatingFilters.role;
 
     const officialSet = new Set(ORG.ALL_DEPARTMENTS);
     const extraDepts = Array.from(new Set(
@@ -684,10 +764,12 @@
     const allRoles = Array.from(new Set(
       ORG.ROLES.map(function (r) { return r.value; }).concat(state.enrichedRecords.map(function (r) { return r.role; }).filter(Boolean))
     ));
-    roleSel.innerHTML = '<option value="">Tất cả Thành phần</option>' +
+    const roleOptionsHtml = '<option value="">Tất cả Thành phần</option>' +
       allRoles.map(function (name) {
         return '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + '</option>';
       }).join('');
+    roleSel.innerHTML = roleOptionsHtml;
+    seatRoleSel.innerHTML = roleOptionsHtml;
 
     seatDivSel.innerHTML = '<option value="">Tất cả Khối</option>' +
       ORG.DIVISIONS.map(function (d) {
@@ -697,6 +779,7 @@
     deptSel.value = prevDept;
     roleSel.value = prevRole;
     seatDivSel.value = prevSeatDiv;
+    seatRoleSel.value = prevSeatRole;
   }
 
   // ==================== RENDER PIPELINE ====================
@@ -1121,18 +1204,26 @@
     $('filter-menu').value = state.filters.menu;
   }
 
-  // ==================== TAB 3: PROXIMITY SEATING ====================
+  // ==================== TAB 3: PROXIMITY & ROLE-AWARE SEATING ====================
+  function renderSeatRoleTag(role) {
+    if (role === ROLE_KEYS.CTV) return '<span class="seat-role-tag seat-role-ctv">CTV</span>';
+    if (role === ROLE_KEYS.HUUTRI) return '<span class="seat-role-tag seat-role-huutri">Hưu trí</span>';
+    if (role === ROLE_KEYS.THUVIEC) return '<span class="seat-role-tag seat-role-thuviec">Thử việc</span>';
+    return '';
+  }
+
   function renderSeatingPlan(allTables) {
     const sf = state.seatingFilters;
     const q = normalizeVi(sf.search);
 
     const visible = allTables.filter(function (t) {
       if (sf.division && t.divisionId !== sf.division) return false;
+      if (sf.role && t.roles.indexOf(sf.role) === -1) return false;
       if (sf.vegOnly && t.vegCount === 0) return false;
       if (q) {
         const tableHay = normalizeVi(t.label + ' ' + t.title + ' ' + t.divisionShort);
         const memberMatch = t.members.some(function (m) {
-          return m.person.normName.indexOf(q) !== -1 || m.person.normDept.indexOf(q) !== -1;
+          return m.person.normName.indexOf(q) !== -1 || m.person.normDept.indexOf(q) !== -1 || normalizeVi(m.person.role).indexOf(q) !== -1;
         });
         if (tableHay.indexOf(q) === -1 && !memberMatch) return false;
       }
@@ -1141,12 +1232,25 @@
 
     const totalVegTables = allTables.filter(function (t) { return t.vegCount > 0; }).length;
     $('seating-meta').innerHTML =
-      '<span>Hiển thị <strong>' + visible.length + '</strong> / ' + allTables.length + ' bàn (' + state.seatsPerTable + ' khách/bàn) · <strong>' + totalVegTables + '</strong> bàn có phục vụ suất Ăn chay</span>' +
-      '<span class="seating-legend"><span><span class="cluster-legend-mark"></span>Nhóm nộp sát giờ (&le; 3 phút)</span></span>';
+      '<span>Hiển thị <strong>' + visible.length + '</strong> / ' + allTables.length + ' bàn (' + state.seatsPerTable + ' khách/bàn)</span>' +
+      '<span class="seating-meta-right">' +
+        '<span class="seating-legend"><span><span class="cluster-legend-mark"></span>Nhóm nộp sát giờ (&le; 3 phút)</span></span>' +
+        '<button id="toggle-veg-tables-btn" type="button" class="veg-toggle-btn' + (sf.vegOnly ? ' is-active' : '') + '" aria-pressed="' + sf.vegOnly + '">' +
+          'Chỉ bàn có Ăn chay (' + totalVegTables + ')' +
+        '</button>' +
+      '</span>';
+
+    const vegBtn = $('toggle-veg-tables-btn');
+    if (vegBtn) {
+      vegBtn.addEventListener('click', function () {
+        state.seatingFilters.vegOnly = !state.seatingFilters.vegOnly;
+        renderSeatingPlan(buildSeatingPlan(getValidRecords(), state.seatsPerTable));
+      });
+    }
 
     const grid = $('seating-grid');
     if (!visible.length) {
-      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">Không có bàn nào khớp điều kiện tìm kiếm.</div>';
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">Không có bàn nào khớp điều kiện lọc hiện tại.</div>';
       return;
     }
 
@@ -1154,7 +1258,7 @@
       const itemsHtml = t.members.map(function (m, idx) {
         const p = m.person;
         const isVeg = p.menu === 'Ăn chay';
-        const isMatch = q && (p.normName.indexOf(q) !== -1 || p.normDept.indexOf(q) !== -1);
+        const isMatch = (q && (p.normName.indexOf(q) !== -1 || p.normDept.indexOf(q) !== -1)) || (sf.role && p.role === sf.role);
         const cls = 'seat-item' + (m.inCluster ? ' is-cluster' : '') + (isMatch ? ' is-match' : '');
         return '<li class="' + cls + '">' +
           '<span class="seat-person">' +
@@ -1165,11 +1269,18 @@
             '</span>' +
           '</span>' +
           '<span class="seat-right">' +
+            renderSeatRoleTag(p.role) +
             (isVeg ? '<span class="seat-veg-dot">Ăn chay</span>' : '') +
             '<span class="seat-time" title="Giờ nộp biểu mẫu">' + escapeHtml(formatShortTime(p.timestamp)) + '</span>' +
           '</span>' +
         '</li>';
       }).join('');
+
+      const roleBadges = [];
+      if (t.huutriCount > 0) roleBadges.push('<span class="seat-role-tag seat-role-huutri">' + t.huutriCount + ' Hưu trí</span>');
+      if (t.ctvCount > 0 && t.ctvCount === t.members.length) roleBadges.push('<span class="seat-role-tag seat-role-ctv">Bàn CTV</span>');
+      else if (t.ctvCount > 0) roleBadges.push('<span class="seat-role-tag seat-role-ctv">' + t.ctvCount + ' CTV</span>');
+      if (t.thuviecCount > 0) roleBadges.push('<span class="seat-role-tag seat-role-thuviec">' + t.thuviecCount + ' Thử việc</span>');
 
       return '<article class="seat-card' + (t.vegCount > 0 ? ' has-veg' : '') + '">' +
         '<div class="seat-card-head">' +
@@ -1180,6 +1291,7 @@
           '<div class="seat-card-badges">' +
             '<span class="seat-count-tag">' + t.members.length + '/' + t.capacity + '</span>' +
             (t.vegCount > 0 ? '<span class="seat-veg-tag">' + t.savoryCount + ' mặn · ' + t.vegCount + ' chay</span>' : '') +
+            roleBadges.join('') +
           '</div>' +
         '</div>' +
         '<ol class="seat-list">' + itemsHtml + '</ol>' +
@@ -1318,7 +1430,7 @@
     tables.forEach(function (t) {
       t.members.forEach(function (m, idx) {
         const p = m.person;
-        sheet4.push([t.label, idx + 1, p.fullName, p.department, p.divisionShort, p.menu, formatDateTime(p.timestamp), m.inCluster ? 'Cùng nhóm (' + m.clusterSize + ')' : '']);
+        sheet4.push([t.label, idx + 1, p.fullName, p.role, p.department, p.divisionShort, p.menu, formatDateTime(p.timestamp), m.inCluster ? 'Cùng nhóm (' + m.clusterSize + ')' : '']);
       });
     });
 
@@ -1330,7 +1442,7 @@
       buildXmlSheet('Danh sach hop le', ['STT', 'Dòng Sheet', 'Thời gian', 'Họ tên', 'Thành phần', 'Bộ phận', 'Khối', 'Thực đơn', 'Ghi chú'], sheet1) +
       buildXmlSheet('Ma tran 31 bo phan', ['STT', 'Khối', 'Bộ phận', 'Tổng ĐK', 'CBNV', 'CTV', 'Thử việc', 'Hưu trí', 'Ăn mặn', 'Ăn chay'], sheet2) +
       buildXmlSheet('Tong hop dat tiec', ['Hạng mục', 'Số lượng', 'Ghi chú'], sheet3) +
-      buildXmlSheet('So do xep ban', ['Bàn', 'Ghế', 'Họ tên', 'Bộ phận', 'Khối', 'Thực đơn', 'Thời gian nộp', 'Gần nhau'], sheet4) +
+      buildXmlSheet('So do xep ban', ['Bàn', 'Ghế', 'Họ tên', 'Thành phần', 'Bộ phận', 'Khối', 'Thực đơn', 'Thời gian nộp', 'Gần nhau'], sheet4) +
       '</Workbook>';
 
     downloadBlob(xml, 'NHLH27_BaoCaoBTC_' + dateStamp() + '.xls', 'application/vnd.ms-excel;charset=utf-8;');
@@ -1471,8 +1583,8 @@
       state.seatingFilters.division = e.target.value;
       renderSeatingPlan(buildSeatingPlan(getValidRecords(), state.seatsPerTable));
     });
-    $('seating-veg-filter').addEventListener('change', function (e) {
-      state.seatingFilters.vegOnly = e.target.value === 'veg-only';
+    $('seating-role').addEventListener('change', function (e) {
+      state.seatingFilters.role = e.target.value;
       renderSeatingPlan(buildSeatingPlan(getValidRecords(), state.seatsPerTable));
     });
     $('seating-size').addEventListener('change', function (e) {
