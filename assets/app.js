@@ -7,9 +7,15 @@
   const STORAGE_KEYS = {
     API_URL: 'nhlh27_api_url',
     SEATS: 'nhlh27_seats_per_table',
-    REFRESH_MIN: 'nhlh27_refresh_minutes',
     PIN_SESSION: 'nhlh27_hr_pin',
     MODE_SESSION: 'nhlh27_mode',
+  };
+
+  const ROLE_KEYS = {
+    CBNV: 'Cán bộ, nhân viên Công ty',
+    CTV: 'Cộng tác viên thường xuyên của Công ty',
+    THUVIEC: 'Nhân viên đang trong thời gian thử việc',
+    HUUTRI: 'Cán bộ hưu trí Công ty',
   };
 
   const PAGE_SIZE = 30;
@@ -20,18 +26,17 @@
     apiUrl: '',
     seatsPerTable: Number(CONFIG.SEATS_PER_TABLE) || 10,
     refreshMinutes: Number(CONFIG.AUTO_REFRESH_MINUTES) || 5,
-    dedupeEnabled: true,
     rawPayload: null,
     enrichedRecords: [],
     quotas: {},
-    activeDivisionChip: 'ALL',
+    activeDivision: 'ALL',
+    deptViewMode: 'chart', // 'chart' | 'matrix'
     filters: {
       search: '',
-      division: '',
       department: '',
       role: '',
       menu: '',
-      status: '',
+      status: 'active', // 'active' | 'duplicates' | ''
     },
     sort: {
       key: 'timestamp',
@@ -101,7 +106,6 @@
     if (!iso) return '';
     const d = new Date(iso);
     if (isNaN(d.getTime())) return '';
-    // Chuyển theo múi giờ Việt Nam UTC+7
     const vn = new Date(d.getTime() + 7 * 3600 * 1000);
     const yyyy = vn.getUTCFullYear();
     const mm = String(vn.getUTCMonth() + 1).padStart(2, '0');
@@ -109,15 +113,9 @@
     return yyyy + '-' + mm + '-' + dd;
   }
 
-  function formatShortDate(dateKey) {
-    if (!dateKey) return '';
-    const parts = dateKey.split('-');
-    return parts.length === 3 ? parts[2] + '/' + parts[1] : dateKey;
-  }
-
   function formatPercent(part, total) {
     if (!total) return '0%';
-    return Math.round((part / total) * 1000) / 10 + '%';
+    return (Math.round((part / total) * 1000) / 10) + '%';
   }
 
   function showToast(msg) {
@@ -134,17 +132,16 @@
   function getDeadlineText() {
     if (!CONFIG.DEADLINE_ISO) return CONFIG.DEADLINE_TEXT || '';
     const target = new Date(CONFIG.DEADLINE_ISO).getTime();
-    const now = Date.now();
-    const diffMs = target - now;
+    const diffMs = target - Date.now();
     if (diffMs <= 0) {
       return 'Đã hết hạn đăng ký (10/12/2026)';
     }
     const days = Math.floor(diffMs / 86400000);
     const hours = Math.floor((diffMs % 86400000) / 3600000);
     if (days >= 1) {
-      return 'Còn ' + days + ' ngày ' + hours + ' giờ (Hạn: 10/12/2026)';
+      return 'Còn ' + days + ' ngày ' + hours + ' giờ · Hạn 10/12/2026';
     }
-    return 'Còn ' + hours + ' giờ trước hạn 10/12/2026';
+    return 'Còn ' + hours + ' giờ · Hạn 10/12/2026';
   }
 
   // ==================== DIALOG LIGHT-DISMISS FALLBACK ====================
@@ -180,18 +177,13 @@
     });
   }
 
-  // ==================== SETTINGS & PERSISTENCE ====================
+  // ==================== SETTINGS & AUTO-REFRESH ====================
   function loadSavedSettings() {
     const savedUrl = localStorage.getItem(STORAGE_KEYS.API_URL);
     state.apiUrl = (savedUrl != null && savedUrl.trim() !== '') ? savedUrl.trim() : String(CONFIG.API_URL || '').trim();
 
     const savedSeats = Number(localStorage.getItem(STORAGE_KEYS.SEATS));
-    if (savedSeats >= 4 && savedSeats <= 20) state.seatsPerTable = savedSeats;
-
-    const savedRefresh = localStorage.getItem(STORAGE_KEYS.REFRESH_MIN);
-    if (savedRefresh !== null && !isNaN(Number(savedRefresh))) {
-      state.refreshMinutes = Math.max(0, Math.min(60, Number(savedRefresh)));
-    }
+    if (savedSeats >= 6 && savedSeats <= 16) state.seatsPerTable = savedSeats;
   }
 
   function updateAutoRefreshTimer() {
@@ -241,16 +233,15 @@
         hrNote: hrNote,
         isExcluded: isHrExcluded(hrStatus),
         isSuperseded: false,
-        dupType: 'none', // 'none' | 'same-dept-latest' | 'same-dept-older' | 'cross-dept'
+        dupType: 'none',
         dupGroupSize: 1,
         dupNote: '',
       };
     });
 
-    // Gom nhóm bản ghi chưa bị HR đánh dấu hủy để tìm trùng lặp
     const nonExcluded = list.filter(function (r) { return !r.isExcluded && r.normName; });
 
-    // 1. Trùng cùng Họ tên + cùng Bộ phận (độ tin cậy cao)
+    // 1. Trùng cùng Họ tên + cùng Bộ phận (giữ lần nộp mới nhất)
     const sameDeptGroups = new Map();
     nonExcluded.forEach(function (r) {
       const key = r.normName + '||' + r.normDept;
@@ -267,17 +258,17 @@
       const latest = group[group.length - 1];
       latest.dupType = 'same-dept-latest';
       latest.dupGroupSize = group.length;
-      latest.dupNote = 'Nộp ' + group.length + ' lần (đang giữ bản mới nhất)';
+      latest.dupNote = 'Nộp ' + group.length + ' lần (giữ bản mới nhất)';
 
       for (let i = 0; i < group.length - 1; i++) {
         group[i].isSuperseded = true;
         group[i].dupType = 'same-dept-older';
         group[i].dupGroupSize = group.length;
-        group[i].dupNote = 'Trùng với dòng #' + latest.rowNumber + (group[i].menu !== latest.menu ? ' (đổi sang ' + latest.menu + ')' : '');
+        group[i].dupNote = 'Bản cũ trùng dòng #' + latest.rowNumber + (group[i].menu !== latest.menu ? ' (đổi sang ' + latest.menu + ')' : '');
       }
     });
 
-    // 2. Trùng Họ tên nhưng KHÁC Bộ phận (cảnh báo nhẹ để HR kiểm tra)
+    // 2. Trùng tên ở khác Bộ phận (vẫn tính vào tổng, gắn cờ để BTC đối soát)
     const byName = new Map();
     nonExcluded.forEach(function (r) {
       if (r.isSuperseded) return;
@@ -292,7 +283,7 @@
         if (r.dupType === 'none') {
           r.dupType = 'cross-dept';
           r.dupGroupSize = group.length;
-          r.dupNote = 'Trùng tên ở ' + distinctDepts.size + ' bộ phận khác nhau';
+          r.dupNote = 'Trùng tên ở ' + distinctDepts.size + ' đơn vị khác nhau';
         }
       });
     });
@@ -300,20 +291,17 @@
     return list;
   }
 
-  function isRecordCounted(r) {
-    if (r.isExcluded) return false;
-    if (state.dedupeEnabled && r.isSuperseded) return false;
-    return true;
+  function isRecordValid(r) {
+    return !r.isExcluded && !r.isSuperseded;
   }
 
-  function getCountedRecords() {
-    return state.enrichedRecords.filter(isRecordCounted);
+  function getValidRecords() {
+    return state.enrichedRecords.filter(isRecordValid);
   }
 
-  function getDepartmentStats(countedRecords) {
+  function getDepartmentStats(validRecords) {
     const map = new Map();
 
-    // Khởi tạo đủ 31 bộ phận chính thức
     ORG.ALL_DEPARTMENTS.forEach(function (dept) {
       const div = ORG.getDivisionForDepartment(dept);
       map.set(dept, {
@@ -324,14 +312,17 @@
         total: 0,
         savory: 0,
         veg: 0,
-        otherMenu: 0,
+        cbnv: 0,
+        ctv: 0,
+        thuviec: 0,
+        huutri: 0,
+        otherRole: 0,
         quota: Number(state.quotas[dept]) || 0,
         isOfficial: true,
       });
     });
 
-    // Cộng dồn dữ liệu (bao gồm cả bộ phận cũ/ngoài danh sách nếu phát sinh)
-    countedRecords.forEach(function (r) {
+    validRecords.forEach(function (r) {
       const dept = r.department || '(Chưa chọn bộ phận)';
       if (!map.has(dept)) {
         const div = ORG.getDivisionForDepartment(dept);
@@ -343,7 +334,11 @@
           total: 0,
           savory: 0,
           veg: 0,
-          otherMenu: 0,
+          cbnv: 0,
+          ctv: 0,
+          thuviec: 0,
+          huutri: 0,
+          otherRole: 0,
           quota: Number(state.quotas[dept]) || 0,
           isOfficial: false,
         });
@@ -352,7 +347,12 @@
       stat.total += 1;
       if (r.menu === 'Ăn mặn') stat.savory += 1;
       else if (r.menu === 'Ăn chay') stat.veg += 1;
-      else stat.otherMenu += 1;
+
+      if (r.role === ROLE_KEYS.CBNV) stat.cbnv += 1;
+      else if (r.role === ROLE_KEYS.CTV) stat.ctv += 1;
+      else if (r.role === ROLE_KEYS.THUVIEC) stat.thuviec += 1;
+      else if (r.role === ROLE_KEYS.HUUTRI) stat.huutri += 1;
+      else stat.otherRole += 1;
     });
 
     return Array.from(map.values());
@@ -363,10 +363,10 @@
     const cleanUrl = String(apiUrl || '').trim();
     const cleanPin = String(pin || '').trim();
     if (!cleanUrl) {
-      throw new Error('Chưa cấu hình Google Apps Script Web App URL. Hãy mở mục "Cấu hình Google Apps Script API URL" hoặc cập nhật file config.js.');
+      throw new Error('Chưa cấu hình Google Apps Script Web App URL.');
     }
     if (!cleanPin) {
-      throw new Error('Vui lòng nhập mã PIN HR.');
+      throw new Error('Vui lòng nhập mã PIN truy cập.');
     }
 
     let res;
@@ -380,8 +380,7 @@
     } catch (netErr) {
       throw new Error(
         'Không kết nối được tới Google Apps Script (bị chặn CORS/401). ' +
-        'Hãy vào Apps Script → Deploy → Manage deployments → Edit (hình cây bút) → ' +
-        'đặt "Execute as: Me" và "Who has access: Anyone" (KHÔNG chọn "Only myself" hoặc "Anyone with a Google account"), rồi nhấn Deploy.'
+        'Hãy kiểm tra Apps Script > Deploy > Manage deployments > "Execute as: Me" và "Who has access: Anyone".'
       );
     }
 
@@ -391,13 +390,13 @@
       json = JSON.parse(text);
     } catch (e) {
       if (text.indexOf('accounts.google.com') !== -1 || text.indexOf('<!DOCTYPE html') !== -1) {
-        throw new Error('Apps Script chưa mở quyền truy cập "Anyone". Hãy vào Deploy > Manage deployments và chọn "Who has access: Anyone".');
+        throw new Error('Apps Script chưa bật quyền "Anyone". Hãy chỉnh trong Deploy > Manage deployments.');
       }
-      throw new Error('Phản hồi từ Apps Script không phải JSON hợp lệ (HTTP ' + res.status + ').');
+      throw new Error('Phản hồi từ Apps Script không hợp lệ (HTTP ' + res.status + ').');
     }
 
     if (!json.ok) {
-      throw new Error(json.message || 'Không thể xác thực mã PIN HR.');
+      throw new Error(json.message || 'Mã PIN truy cập không chính xác.');
     }
 
     state.mode = 'live';
@@ -410,7 +409,7 @@
     applyPayload(json);
     updateAutoRefreshTimer();
     if (!silent) {
-      showToast('Đã đồng bộ ' + (json.records ? json.records.length : 0) + ' lượt đăng ký từ Google Sheet.');
+      showToast('Đã cập nhật ' + (json.records ? json.records.length : 0) + ' lượt đăng ký.');
     }
   }
 
@@ -421,9 +420,8 @@
     sessionStorage.removeItem(STORAGE_KEYS.PIN_SESSION);
     clearInterval(state.refreshTimerId);
 
-    const payload = ORG.generateDemoPayload();
-    applyPayload(payload);
-    showToast('Đang xem dữ liệu mẫu (Demo).');
+    applyPayload(ORG.generateDemoPayload());
+    showToast('Đang hiển thị dữ liệu mẫu.');
   }
 
   function applyPayload(payload) {
@@ -455,28 +453,34 @@
     $('pin-input').focus();
   }
 
-  // ==================== FILTER DROPDOWNS ====================
+  // ==================== GROUPED FILTER DROPDOWNS ====================
   function populateFilterDropdowns() {
-    const divSel = $('filter-division');
     const deptSel = $('filter-dept');
     const roleSel = $('filter-role');
-
-    const prevDiv = state.filters.division;
     const prevDept = state.filters.department;
     const prevRole = state.filters.role;
 
-    divSel.innerHTML = '<option value="">Tất cả Khối</option>' +
-      ORG.DIVISIONS.map(function (d) {
-        return '<option value="' + escapeHtml(d.id) + '">' + escapeHtml(d.name) + '</option>';
-      }).join('');
-
-    const allDeptNames = Array.from(new Set(
-      ORG.ALL_DEPARTMENTS.concat(state.enrichedRecords.map(function (r) { return r.department; }).filter(Boolean))
+    const officialSet = new Set(ORG.ALL_DEPARTMENTS);
+    const extraDepts = Array.from(new Set(
+      state.enrichedRecords.map(function (r) { return r.department; }).filter(function (d) { return d && !officialSet.has(d); })
     ));
-    deptSel.innerHTML = '<option value="">Tất cả Bộ phận (' + allDeptNames.length + ')</option>' +
-      allDeptNames.map(function (name) {
-        return '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + '</option>';
-      }).join('');
+
+    let deptHtml = '<option value="">Tất cả Bộ phận (' + (ORG.ALL_DEPARTMENTS.length + extraDepts.length) + ')</option>';
+    ORG.DIVISIONS.forEach(function (div) {
+      deptHtml += '<optgroup label="' + escapeHtml(div.name) + '">';
+      div.departments.forEach(function (name) {
+        deptHtml += '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + '</option>';
+      });
+      deptHtml += '</optgroup>';
+    });
+    if (extraDepts.length) {
+      deptHtml += '<optgroup label="Đơn vị khác">';
+      extraDepts.forEach(function (name) {
+        deptHtml += '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + '</option>';
+      });
+      deptHtml += '</optgroup>';
+    }
+    deptSel.innerHTML = deptHtml;
 
     const allRoleNames = Array.from(new Set(
       ORG.ROLES.map(function (r) { return r.value; }).concat(state.enrichedRecords.map(function (r) { return r.role; }).filter(Boolean))
@@ -486,154 +490,205 @@
         return '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + '</option>';
       }).join('');
 
-    divSel.value = prevDiv;
     deptSel.value = prevDept;
     roleSel.value = prevRole;
   }
 
-  // ==================== RENDERING ====================
+  // ==================== RENDER PIPELINE ====================
   function renderAll() {
-    const counted = getCountedRecords();
-    const deptStats = getDepartmentStats(counted);
+    const valid = getValidRecords();
+    const deptStats = getDepartmentStats(valid);
 
-    renderHeaderAndStatus(counted);
-    renderKpis(counted, deptStats);
-    renderDivisionChips(deptStats);
-    renderDepartmentBreakdown(deptStats);
-    renderMenuChart(counted);
-    renderRoleBreakdown(counted);
-    renderDailyTrend(counted);
+    renderHeader();
+    renderKpis(valid, deptStats);
+    renderDivisionStrip(valid, deptStats);
+    renderDepartmentSection(valid, deptStats);
+    renderRoleAnalytics(valid);
+    renderCateringAnalytics(valid, deptStats);
+    renderStatusTabs();
     renderTable();
   }
 
-  function renderHeaderAndStatus() {
+  function renderHeader() {
     const isDemo = state.mode === 'demo';
     $('demo-ribbon').classList.toggle('hidden', !isDemo);
 
     const pill = $('source-pill');
-    pill.className = 'pill ' + (isDemo ? 'pill-demo' : 'pill-live');
-    pill.innerHTML = '<span class="dot"></span> ' + (isDemo ? 'Chế độ Demo' : 'Dữ liệu trực tiếp');
-
+    pill.className = 'status-pill ' + (isDemo ? 'is-demo' : 'is-live');
+    $('source-pill-text').textContent = isDemo ? 'Chế độ bản mẫu' : 'Dữ liệu trực tiếp';
     $('deadline-pill').textContent = getDeadlineText();
     $('last-sync-text').textContent = formatDateTime(state.rawPayload && state.rawPayload.generatedAt);
-
-    const meta = (state.rawPayload && state.rawPayload.meta) || {};
-    $('sheet-source-text').textContent = meta.spreadsheetName
-      ? ' · Nguồn: ' + meta.spreadsheetName + (meta.responseSheetName ? ' (' + meta.responseSheetName + ')' : '')
-      : '';
   }
 
-  function renderKpis(counted, deptStats) {
-    const total = counted.length;
+  function renderKpis(valid, deptStats) {
+    const total = valid.length;
     const rawTotal = state.enrichedRecords.length;
-    const savory = counted.filter(function (r) { return r.menu === 'Ăn mặn'; }).length;
-    const veg = counted.filter(function (r) { return r.menu === 'Ăn chay'; }).length;
+    const savory = valid.filter(function (r) { return r.menu === 'Ăn mặn'; }).length;
+    const veg = valid.filter(function (r) { return r.menu === 'Ăn chay'; }).length;
 
     const officialStats = deptStats.filter(function (d) { return d.isOfficial; });
     const coveredDepts = officialStats.filter(function (d) { return d.total > 0; }).length;
-    const zeroDepts = officialStats.filter(function (d) { return d.total === 0; });
+    const zeroCount = officialStats.length - coveredDepts;
 
-    const totalQuota = officialStats.reduce(function (sum, d) { return sum + d.quota; }, 0);
     const dupRecords = state.enrichedRecords.filter(function (r) { return !r.isExcluded && r.dupType !== 'none'; });
     const supersededCount = state.enrichedRecords.filter(function (r) { return !r.isExcluded && r.isSuperseded; }).length;
 
     const todayKey = formatDateKey(new Date().toISOString());
-    const todayCount = counted.filter(function (r) { return r.dateKey === todayKey; }).length;
+    const todayCount = valid.filter(function (r) { return r.dateKey === todayKey; }).length;
 
+    // Card 1: Total
     $('kpi-total').textContent = total.toLocaleString('vi-VN');
-    let totalSub = rawTotal + ' lượt nộp gốc';
-    if (todayCount > 0) totalSub += ' · +' + todayCount + ' hôm nay';
-    if (totalQuota > 0) totalSub += ' · ' + formatPercent(total, totalQuota) + ' định mức (' + totalQuota + ')';
-    $('kpi-total-sub').textContent = totalSub;
+    const todayBadge = $('kpi-today-badge');
+    if (todayCount > 0) {
+      todayBadge.textContent = '+' + todayCount + ' hôm nay';
+      todayBadge.classList.remove('hidden');
+    } else {
+      todayBadge.classList.add('hidden');
+    }
+    $('kpi-total-sub').textContent = rawTotal + ' lượt nộp gốc' +
+      (supersededCount > 0 ? ' · Đã tự loại ' + supersededCount + ' bản trùng cũ' : '');
 
+    // Card 2: Menu & Catering
+    const totalTables = Math.ceil(savory / state.seatsPerTable) + (veg > 0 ? Math.ceil(veg / state.seatsPerTable) : 0);
     $('kpi-savory').textContent = savory.toLocaleString('vi-VN');
-    $('kpi-savory-sub').textContent = formatPercent(savory, total) + ' · ~' + Math.ceil(savory / state.seatsPerTable) + ' bàn (' + state.seatsPerTable + ' khách/bàn)';
-
     $('kpi-veg').textContent = veg.toLocaleString('vi-VN');
-    $('kpi-veg-sub').textContent = formatPercent(veg, total) + ' · ~' + Math.ceil(veg / state.seatsPerTable) + ' bàn (' + state.seatsPerTable + ' khách/bàn)';
+    $('kpi-tables-badge').textContent = '~' + totalTables + ' bàn (' + state.seatsPerTable + '/bàn)';
+    const savoryPctNum = total ? (savory / total) * 100 : 0;
+    const vegPctNum = total ? (veg / total) * 100 : 0;
+    $('kpi-bar-savory').style.width = savoryPctNum.toFixed(2) + '%';
+    $('kpi-bar-veg').style.width = vegPctNum.toFixed(2) + '%';
+    $('kpi-menu-sub').textContent = formatPercent(savory, total) + ' Mặn · ' + formatPercent(veg, total) + ' Chay';
 
+    // Card 3: Department Coverage
     $('kpi-coverage').textContent = coveredDepts + ' / ' + officialStats.length;
-    $('kpi-coverage-sub').textContent = zeroDepts.length > 0
-      ? zeroDepts.length + ' bộ phận chưa có lượt đăng ký'
-      : '100% bộ phận đã tham gia đăng ký!';
-    $('zero-count-badge').textContent = String(zeroDepts.length);
+    const zeroTag = $('kpi-zero-tag');
+    if (zeroCount > 0) {
+      zeroTag.textContent = zeroCount + ' chưa ĐK';
+      zeroTag.className = 'kpi-tag is-warn';
+      $('kpi-coverage-sub').textContent = 'Nhấn xem ' + zeroCount + ' đơn vị chưa đăng ký';
+    } else {
+      zeroTag.textContent = 'Đủ 100%';
+      zeroTag.className = 'kpi-tag is-ok';
+      $('kpi-coverage-sub').textContent = 'Toàn bộ 31 đơn vị đều đã có đăng ký';
+    }
+    $('zero-count-badge').textContent = String(zeroCount);
 
+    // Card 4: Duplicates
     $('kpi-dup').textContent = String(dupRecords.length);
-    $('kpi-dup-sub').textContent = supersededCount > 0
-      ? supersededCount + ' bản trùng cũ ' + (state.dedupeEnabled ? '(đã tự loại khỏi tổng)' : '(đang tính vào tổng)')
-      : 'Không phát hiện trùng lặp';
+    $('kpi-dup-sub').textContent = dupRecords.length > 0
+      ? supersededCount + ' bản trùng cũ · Nhấn để rà soát chi tiết'
+      : 'Không phát hiện bản ghi trùng lặp';
   }
 
-  function renderDivisionChips(deptStats) {
-    const container = $('division-chips');
-    const divCounts = {};
-    let totalAll = 0;
-    deptStats.forEach(function (d) {
-      totalAll += d.total;
-      divCounts[d.divisionId] = (divCounts[d.divisionId] || 0) + d.total;
+  // ==================== 5-KHỐI INTERACTIVE STRIP ====================
+  function renderDivisionStrip(valid, deptStats) {
+    const container = $('division-summary-grid');
+    const totalAll = valid.length;
+    const officialCovered = deptStats.filter(function (d) { return d.isOfficial && d.total > 0; }).length;
+    const officialTotal = deptStats.filter(function (d) { return d.isOfficial; }).length;
+
+    const tiles = [
+      {
+        id: 'ALL',
+        name: 'Tất cả đơn vị',
+        count: totalAll,
+        pct: '100%',
+        sub: officialCovered + '/' + officialTotal + ' bộ phận có ĐK',
+      },
+    ];
+
+    ORG.DIVISIONS.forEach(function (div) {
+      const divDepts = deptStats.filter(function (d) { return d.divisionId === div.id; });
+      const count = divDepts.reduce(function (s, d) { return s + d.total; }, 0);
+      const veg = divDepts.reduce(function (s, d) { return s + d.veg; }, 0);
+      const active = divDepts.filter(function (d) { return d.total > 0; }).length;
+      tiles.push({
+        id: div.id,
+        name: div.shortName,
+        count: count,
+        pct: formatPercent(count, totalAll),
+        sub: active + '/' + divDepts.length + ' phòng' + (veg > 0 ? ' · ' + veg + ' chay' : ''),
+      });
     });
 
-    const items = [{ id: 'ALL', label: 'Tất cả (' + totalAll + ')' }].concat(
-      ORG.DIVISIONS.map(function (div) {
-        return { id: div.id, label: div.shortName + ' (' + (divCounts[div.id] || 0) + ')' };
-      })
-    );
-
-    if (divCounts.khac > 0) {
-      items.push({ id: 'khac', label: 'Khác (' + divCounts.khac + ')' });
-    }
-
-    container.innerHTML = items.map(function (item) {
-      const pressed = state.activeDivisionChip === item.id;
-      return '<button type="button" class="chip" data-div-chip="' + escapeHtml(item.id) + '" aria-pressed="' + pressed + '">' +
-        escapeHtml(item.label) + '</button>';
+    container.innerHTML = tiles.map(function (t) {
+      const active = state.activeDivision === t.id;
+      return '<button type="button" class="div-tile' + (active ? ' is-active' : '') + '" data-div-id="' + escapeHtml(t.id) + '" aria-pressed="' + active + '">' +
+        '<span class="div-tile-head">' +
+          '<span class="div-tile-name">' + escapeHtml(t.name) + '</span>' +
+          '<span class="div-tile-pct">' + escapeHtml(t.pct) + '</span>' +
+        '</span>' +
+        '<span class="div-tile-val">' + t.count.toLocaleString('vi-VN') + '</span>' +
+        '<span class="div-tile-sub">' + escapeHtml(t.sub) + '</span>' +
+      '</button>';
     }).join('');
 
-    container.querySelectorAll('[data-div-chip]').forEach(function (btn) {
+    container.querySelectorAll('[data-div-id]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        state.activeDivisionChip = btn.getAttribute('data-div-chip');
-        renderDepartmentBreakdown(getDepartmentStats(getCountedRecords()));
-        renderDivisionChips(getDepartmentStats(getCountedRecords()));
+        state.activeDivision = btn.getAttribute('data-div-id');
+        const v = getValidRecords();
+        const stats = getDepartmentStats(v);
+        renderDivisionStrip(v, stats);
+        renderDepartmentSection(v, stats);
       });
     });
   }
 
-  function renderDepartmentBreakdown(deptStats) {
-    const container = $('dept-list');
+  // ==================== 31-DEPARTMENT CHART & BTC MATRIX ====================
+  function renderDepartmentSection(valid, deptStats) {
     const visible = deptStats.filter(function (d) {
-      return state.activeDivisionChip === 'ALL' || d.divisionId === state.activeDivisionChip;
+      return state.activeDivision === 'ALL' || d.divisionId === state.activeDivision;
     });
 
-    // Sắp xếp: ưu tiên số lượng giảm dần, riêng bộ phận 0 nằm cuối (hoặc dễ nhìn thấy bằng màu vàng)
     visible.sort(function (a, b) {
       if (b.total !== a.total) return b.total - a.total;
       return a.department.localeCompare(b.department, 'vi');
     });
 
-    const maxCount = Math.max(1, visible.reduce(function (m, d) {
-      return Math.max(m, d.total, d.quota);
-    }, 0));
+    const isChart = state.deptViewMode === 'chart';
+    $('dept-chart-view').classList.toggle('hidden', !isChart);
+    $('dept-matrix-view').classList.toggle('hidden', isChart);
+    $('view-chart-btn').classList.toggle('is-active', isChart);
+    $('view-chart-btn').setAttribute('aria-pressed', String(isChart));
+    $('view-matrix-btn').classList.toggle('is-active', !isChart);
+    $('view-matrix-btn').setAttribute('aria-pressed', String(!isChart));
 
+    if (isChart) {
+      const hintEl = $('dept-view-hint');
+      if (hintEl) {
+        if (state.activeDivision === 'ALL') {
+          hintEl.textContent = 'Đang xem ' + visible.length + ' bộ phận · Nhấn vào đơn vị để lọc danh sách';
+        } else {
+          const activeDivObj = ORG.DIVISIONS.find(function (d) { return d.id === state.activeDivision; });
+          hintEl.textContent = 'Đang lọc: ' + (activeDivObj ? activeDivObj.name : state.activeDivision) + ' (' + visible.length + ' phòng) · Nhấn để xem nhân sự';
+        }
+      }
+      renderDepartmentBars(visible, valid.length);
+    } else {
+      renderDepartmentMatrix(visible);
+    }
+  }
+
+  function renderDepartmentBars(visible, grandTotal) {
+    const container = $('dept-list');
     if (!visible.length) {
-      container.innerHTML = '<div class="empty-state">Không có bộ phận nào trong nhóm này.</div>';
+      container.innerHTML = '<div class="empty-state">Không có bộ phận nào trong nhóm đã chọn.</div>';
       return;
     }
+
+    const maxCount = Math.max(1, visible.reduce(function (m, d) { return Math.max(m, d.total); }, 0));
 
     container.innerHTML = visible.map(function (d) {
       const isSelected = state.filters.department === d.department;
       const isZero = d.total === 0;
-      const savoryPct = (d.savory / maxCount) * 100;
-      const vegPct = (d.veg / maxCount) * 100;
-      const otherPct = (d.otherMenu / maxCount) * 100;
+      const savoryW = (d.savory / maxCount) * 100;
+      const vegW = (d.veg / maxCount) * 100;
 
-      let quotaBadge = '';
-      if (d.quota > 0) {
-        const pct = Math.round((d.total / d.quota) * 100);
-        const qClass = isZero ? 'is-zero' : (pct >= 80 ? 'is-complete' : '');
-        quotaBadge = '<span class="dept-quota ' + qClass + '" title="Định mức: ' + d.quota + ' nhân sự">' +
-          d.total + '/' + d.quota + ' (' + pct + '%)</span>';
-      } else if (isZero) {
-        quotaBadge = '<span class="dept-quota is-zero">Chưa ĐK</span>';
+      const metaParts = [d.divisionShort];
+      if (d.total > 0) {
+        metaParts.push(d.savory + ' mặn');
+        if (d.veg > 0) metaParts.push(d.veg + ' chay');
+        if (d.ctv > 0) metaParts.push(d.ctv + ' CTV');
       }
 
       const cls = 'dept-row' + (isZero ? ' is-zero' : '') + (isSelected ? ' is-selected' : '');
@@ -641,119 +696,135 @@
         ' title="' + escapeHtml(d.department) + ': ' + d.total + ' người (' + d.savory + ' mặn, ' + d.veg + ' chay)">' +
         '<span class="dept-name-wrap">' +
           '<span class="dept-name">' + escapeHtml(d.department) + '</span>' +
-          '<span class="dept-div-tag">' + escapeHtml(d.divisionShort) + ' · ' + d.savory + ' mặn / ' + d.veg + ' chay</span>' +
+          '<span class="dept-meta">' + escapeHtml(metaParts.join(' · ')) + '</span>' +
         '</span>' +
         '<span class="bar-track" aria-hidden="true">' +
-          '<span class="bar-seg-savory" style="width:' + savoryPct.toFixed(1) + '%"></span>' +
-          '<span class="bar-seg-veg" style="width:' + vegPct.toFixed(1) + '%"></span>' +
-          (otherPct > 0 ? '<span style="background:#9ca3af;height:100%;width:' + otherPct.toFixed(1) + '%"></span>' : '') +
+          '<span class="bar-seg-savory" style="width:' + savoryW.toFixed(1) + '%"></span>' +
+          '<span class="bar-seg-veg" style="width:' + vegW.toFixed(1) + '%"></span>' +
         '</span>' +
-        '<span class="dept-metrics">' +
-          '<span class="dept-count">' + d.total + '</span>' +
-          quotaBadge +
+        '<span class="dept-val-group">' +
+          (isZero
+            ? '<span class="dept-zero-pill">Chưa ĐK</span>'
+            : '<span class="dept-count">' + d.total + '</span><span class="dept-pct">' + formatPercent(d.total, grandTotal) + '</span>') +
         '</span>' +
       '</button>';
     }).join('');
 
     container.querySelectorAll('[data-dept-pick]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        const dept = btn.getAttribute('data-dept-pick');
-        state.filters.department = state.filters.department === dept ? '' : dept;
-        state.filters.division = '';
-        state.page = 1;
-        syncFilterInputs();
-        renderAll();
-        $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        selectDepartmentFilter(btn.getAttribute('data-dept-pick'));
       });
     });
   }
 
-  function renderMenuChart(counted) {
-    const container = $('menu-chart-container');
-    const total = counted.length;
-    const savory = counted.filter(function (r) { return r.menu === 'Ăn mặn'; }).length;
-    const veg = counted.filter(function (r) { return r.menu === 'Ăn chay'; }).length;
+  function renderDepartmentMatrix(visible) {
+    const tbody = $('dept-matrix-tbody');
+    const tfoot = $('dept-matrix-tfoot');
 
-    const r = 56;
-    const circ = 2 * Math.PI * r;
-    const savoryLen = total ? (savory / total) * circ : 0;
-    const vegLen = total ? (veg / total) * circ : 0;
+    const numCell = function (n, highlight) {
+      if (!n) return '<td class="num cell-muted">0</td>';
+      return '<td class="num' + (highlight ? ' ' + highlight : '') + '"><strong>' + n + '</strong></td>';
+    };
 
-    const estTables = Math.ceil(total / state.seatsPerTable);
+    const sums = { total: 0, cbnv: 0, ctv: 0, thuviec: 0, huutri: 0, savory: 0, veg: 0 };
 
-    container.innerHTML =
-      '<div class="donut-layout">' +
-        '<svg class="donut-svg" viewBox="0 0 156 156" role="img" aria-label="Biểu đồ tỷ lệ Ăn mặn và Ăn chay">' +
-          '<circle cx="78" cy="78" r="' + r + '" fill="none" stroke="#efe6e3" stroke-width="20"></circle>' +
-          (savoryLen > 0
-            ? '<circle cx="78" cy="78" r="' + r + '" fill="none" stroke="#9A0F0F" stroke-width="20" ' +
-              'stroke-dasharray="' + savoryLen.toFixed(2) + ' ' + circ.toFixed(2) + '" transform="rotate(-90 78 78)"></circle>'
-            : '') +
-          (vegLen > 0
-            ? '<circle cx="78" cy="78" r="' + r + '" fill="none" stroke="#1B7A4B" stroke-width="20" ' +
-              'stroke-dasharray="' + vegLen.toFixed(2) + ' ' + circ.toFixed(2) + '" ' +
-              'stroke-dashoffset="' + (-savoryLen).toFixed(2) + '" transform="rotate(-90 78 78)"></circle>'
-            : '') +
-          '<text x="78" y="74" text-anchor="middle" font-size="24" font-weight="800" fill="#1F1717">' + total + '</text>' +
-          '<text x="78" y="94" text-anchor="middle" font-size="11" fill="#655757">người tham dự</text>' +
-        '</svg>' +
-        '<div class="legend-stack">' +
-          '<button type="button" class="legend-item" data-menu-pick="Ăn mặn">' +
-            '<span class="legend-left"><span class="swatch" style="background:#9A0F0F"></span><strong>Ăn mặn</strong></span>' +
-            '<span><strong>' + savory + '</strong> (' + formatPercent(savory, total) + ')</span>' +
-          '</button>' +
-          '<button type="button" class="legend-item" data-menu-pick="Ăn chay">' +
-            '<span class="legend-left"><span class="swatch" style="background:#1B7A4B"></span><strong>Ăn chay</strong></span>' +
-            '<span><strong>' + veg + '</strong> (' + formatPercent(veg, total) + ')</span>' +
-          '</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="catering-note">' +
-        '<span>Ước tính đặt tiệc (' + state.seatsPerTable + ' khách/bàn):</span>' +
-        '<strong>~' + estTables + ' bàn (' + Math.ceil(savory / state.seatsPerTable) + ' mặn · ' + Math.ceil(veg / state.seatsPerTable) + ' chay)</strong>' +
-      '</div>';
+    tbody.innerHTML = visible.map(function (d) {
+      sums.total += d.total;
+      sums.cbnv += d.cbnv;
+      sums.ctv += d.ctv;
+      sums.thuviec += d.thuviec;
+      sums.huutri += d.huutri;
+      sums.savory += d.savory;
+      sums.veg += d.veg;
 
-    container.querySelectorAll('[data-menu-pick]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        const menu = btn.getAttribute('data-menu-pick');
-        state.filters.menu = state.filters.menu === menu ? '' : menu;
-        state.page = 1;
-        syncFilterInputs();
-        renderTable();
-        $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const tables = d.total > 0 ? (d.total / state.seatsPerTable).toFixed(1) : '0';
+      return '<tr class="' + (d.total === 0 ? 'is-zero' : '') + '" data-dept-row="' + escapeHtml(d.department) + '">' +
+        '<th scope="row">' + escapeHtml(d.department) + '<span class="row-subtext">' + escapeHtml(d.divisionShort) + '</span></th>' +
+        numCell(d.total) +
+        numCell(d.cbnv) +
+        numCell(d.ctv) +
+        numCell(d.thuviec) +
+        numCell(d.huutri) +
+        numCell(d.savory) +
+        numCell(d.veg, 'text-veg') +
+        '<td class="num">' + tables + '</td>' +
+      '</tr>';
+    }).join('');
+
+    const totalTables = Math.ceil(sums.total / state.seatsPerTable);
+    tfoot.innerHTML = '<tr>' +
+      '<th scope="row">Tổng cộng (' + visible.length + ' đơn vị)</th>' +
+      '<td class="num">' + sums.total + '</td>' +
+      '<td class="num">' + sums.cbnv + '</td>' +
+      '<td class="num">' + sums.ctv + '</td>' +
+      '<td class="num">' + sums.thuviec + '</td>' +
+      '<td class="num">' + sums.huutri + '</td>' +
+      '<td class="num">' + sums.savory + '</td>' +
+      '<td class="num text-veg">' + sums.veg + '</td>' +
+      '<td class="num">~' + totalTables + ' bàn</td>' +
+    '</tr>';
+
+    tbody.querySelectorAll('[data-dept-row]').forEach(function (tr) {
+      tr.addEventListener('click', function () {
+        selectDepartmentFilter(tr.getAttribute('data-dept-row'));
       });
     });
   }
 
-  function renderRoleBreakdown(counted) {
-    const container = $('role-list');
-    const total = counted.length;
-    const counts = new Map();
-    ORG.ROLES.forEach(function (r) { counts.set(r.value, 0); });
+  function selectDepartmentFilter(dept) {
+    state.filters.department = state.filters.department === dept ? '' : dept;
+    state.page = 1;
+    syncFilterInputs();
+    renderAll();
+    $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
-    counted.forEach(function (rec) {
-      const k = rec.role || '(Chưa chọn)';
-      counts.set(k, (counts.get(k) || 0) + 1);
+  // ==================== ROLE ANALYTICS (THÀNH PHẦN) ====================
+  function renderRoleAnalytics(valid) {
+    const container = $('role-breakdown');
+    const insightBox = $('role-insights');
+    const total = valid.length;
+
+    const map = new Map();
+    ORG.ROLES.forEach(function (r) {
+      map.set(r.value, { name: r.value, color: r.color, count: 0, savory: 0, veg: 0, depts: new Map() });
     });
 
-    const colorMap = {};
-    ORG.ROLES.forEach(function (r) { colorMap[r.value] = r.color; });
+    valid.forEach(function (rec) {
+      const k = rec.role || '(Chưa phân loại)';
+      if (!map.has(k)) {
+        map.set(k, { name: k, color: '#52525b', count: 0, savory: 0, veg: 0, depts: new Map() });
+      }
+      const item = map.get(k);
+      item.count += 1;
+      if (rec.menu === 'Ăn chay') item.veg += 1;
+      else item.savory += 1;
+      if (rec.department) {
+        item.depts.set(rec.department, (item.depts.get(rec.department) || 0) + 1);
+      }
+    });
 
-    const rows = Array.from(counts.entries());
-    container.innerHTML = rows.map(function (entry) {
-      const roleName = entry[0];
-      const count = entry[1];
-      const pct = total ? (count / total) * 100 : 0;
-      const color = colorMap[roleName] || '#6b7280';
+    const items = Array.from(map.values()).sort(function (a, b) { return b.count - a.count; });
 
-      return '<button type="button" class="role-item" data-role-pick="' + escapeHtml(roleName) + '">' +
-        '<div class="role-head">' +
-          '<span class="role-label">' + escapeHtml(roleName) + '</span>' +
-          '<span class="role-val"><strong>' + count + '</strong> (' + formatPercent(count, total) + ')</span>' +
+    container.innerHTML = items.map(function (item) {
+      const pct = total ? (item.count / total) * 100 : 0;
+      const isSelected = state.filters.role === item.name;
+      const topDepts = Array.from(item.depts.entries())
+        .sort(function (a, b) { return b[1] - a[1]; })
+        .slice(0, 2)
+        .map(function (e) { return e[0] + ' (' + e[1] + ')'; });
+
+      const subLine = item.count > 0
+        ? item.savory + ' mặn' + (item.veg > 0 ? ', ' + item.veg + ' chay' : '') + (topDepts.length ? ' · Nhiều nhất: ' + topDepts.join(', ') : '')
+        : 'Chưa có lượt đăng ký';
+
+      return '<button type="button" class="role-row' + (isSelected ? ' is-selected' : '') + '" data-role-pick="' + escapeHtml(item.name) + '">' +
+        '<div class="role-top">' +
+          '<span class="role-name">' + escapeHtml(item.name) + '</span>' +
+          '<span class="role-stats"><strong>' + item.count + '</strong> (' + formatPercent(item.count, total) + ')</span>' +
         '</div>' +
-        '<div class="role-bar-bg">' +
-          '<div class="role-bar-fill" style="width:' + pct.toFixed(1) + '%;background:' + color + '"></div>' +
-        '</div>' +
+        '<div class="role-track"><div class="role-fill" style="width:' + pct.toFixed(1) + '%;background:' + item.color + '"></div></div>' +
+        '<div class="role-sub">' + escapeHtml(subLine) + '</div>' +
       '</button>';
     }).join('');
 
@@ -763,91 +834,160 @@
         state.filters.role = state.filters.role === role ? '' : role;
         state.page = 1;
         syncFilterInputs();
-        renderTable();
+        renderAll();
         $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     });
-  }
 
-  function renderDailyTrend(counted) {
-    const container = $('trend-chart-container');
-    const byDate = new Map();
-    counted.forEach(function (r) {
-      if (!r.dateKey) return;
-      byDate.set(r.dateKey, (byDate.get(r.dateKey) || 0) + 1);
-    });
-
-    const dates = Array.from(byDate.keys()).sort();
-    if (!dates.length) {
-      container.innerHTML = '<div class="empty-state">Chưa có dữ liệu đăng ký để vẽ biểu đồ tiến độ.</div>';
-      return;
+    // BTC Operational Insights on non-standard attendee groups
+    const bullets = [];
+    const ctvItem = map.get(ROLE_KEYS.CTV);
+    if (ctvItem && ctvItem.count > 0) {
+      const topCtv = Array.from(ctvItem.depts.entries()).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 3);
+      bullets.push(
+        '<strong>' + ctvItem.count + ' Cộng tác viên thường xuyên</strong> tập trung tại: ' +
+        topCtv.map(function (e) { return escapeHtml(e[0]) + ' (' + e[1] + ')'; }).join(', ') + '.'
+      );
+    }
+    const huutriItem = map.get(ROLE_KEYS.HUUTRI);
+    if (huutriItem && huutriItem.count > 0) {
+      const depts = Array.from(huutriItem.depts.keys()).map(escapeHtml).join(', ');
+      bullets.push(
+        '<strong>' + huutriItem.count + ' Cán bộ hưu trí</strong> đăng ký qua: ' + depts + ' (cần lưu ý đón tiếp & xếp bàn trang trọng).'
+      );
+    }
+    const thuviecItem = map.get(ROLE_KEYS.THUVIEC);
+    if (thuviecItem && thuviecItem.count > 0) {
+      const depts = Array.from(thuviecItem.depts.entries()).map(function (e) { return escapeHtml(e[0]) + ' (' + e[1] + ')'; }).join(', ');
+      bullets.push(
+        '<strong>' + thuviecItem.count + ' Nhân viên thử việc</strong> thuộc: ' + depts + '.'
+      );
     }
 
-    let running = 0;
-    const points = dates.map(function (d) {
-      const count = byDate.get(d);
-      running += count;
-      return { dateKey: d, label: formatShortDate(d), count: count, cumulative: running };
-    });
+    if (!bullets.length) {
+      bullets.push('Toàn bộ nhân sự đăng ký hiện thuộc nhóm Cán bộ, nhân viên Công ty.');
+    }
 
-    const maxDaily = Math.max(1, points.reduce(function (m, p) { return Math.max(m, p.count); }, 0));
-    const width = Math.max(640, points.length * 76);
-    const height = 190;
-    const padL = 36;
-    const padR = 24;
-    const padT = 26;
-    const padB = 34;
-    const plotW = width - padL - padR;
-    const plotH = height - padT - padB;
-    const slotW = plotW / points.length;
-    const barW = Math.min(44, Math.max(18, slotW * 0.52));
-
-    const barsSvg = points.map(function (p, i) {
-      const cx = padL + i * slotW + slotW / 2;
-      const bh = (p.count / maxDaily) * plotH;
-      const bx = cx - barW / 2;
-      const by = padT + (plotH - bh);
-
-      return '<g>' +
-        '<title>' + p.label + ': +' + p.count + ' đăng ký (Lũy kế: ' + p.cumulative + ')</title>' +
-        '<rect x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + Math.max(2, bh).toFixed(1) + '" rx="6" fill="#9A0F0F" fill-opacity="0.88"></rect>' +
-        '<text x="' + cx.toFixed(1) + '" y="' + (by - 6).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="700" fill="#1F1717">' + p.count + '</text>' +
-        '<text x="' + cx.toFixed(1) + '" y="' + (height - 12).toFixed(1) + '" text-anchor="middle" font-size="11" fill="#655757">' + p.label + '</text>' +
-      '</g>';
-    }).join('');
-
-    $('trend-subtitle').textContent = 'Tổng ' + points.length + ' ngày có phát sinh đăng ký · Lũy kế hiện tại: ' + running + ' người hợp lệ';
-
-    container.innerHTML =
-      '<svg class="trend-svg" viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="Biểu đồ số lượt đăng ký theo ngày">' +
-        '<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (width - padR) + '" y2="' + (padT + plotH) + '" stroke="#d7c7c1" stroke-width="1"></line>' +
-        '<line x1="' + padL + '" y1="' + padT + '" x2="' + (width - padR) + '" y2="' + padT + '" stroke="#efe6e3" stroke-dasharray="4 4"></line>' +
-        '<text x="' + (padL - 8) + '" y="' + (padT + 4) + '" text-anchor="end" font-size="10" fill="#8a7b7b">' + maxDaily + '</text>' +
-        '<text x="' + (padL - 8) + '" y="' + (padT + plotH + 4) + '" text-anchor="end" font-size="10" fill="#8a7b7b">0</text>' +
-        barsSvg +
-      '</svg>';
+    insightBox.innerHTML =
+      '<div class="insight-title">Ghi chú phân loại cho Ban Tổ Chức</div>' +
+      '<ul class="insight-list">' + bullets.map(function (b) { return '<li>' + b + '</li>'; }).join('') + '</ul>';
   }
 
-  // ==================== FILTERED & SORTED TABLE ====================
+  // ==================== CATERING ANALYTICS (THỰC ĐƠN) ====================
+  function renderCateringAnalytics(valid, deptStats) {
+    const summaryEl = $('catering-summary');
+    const vegBox = $('veg-placement-box');
+    const total = valid.length;
+    const savory = valid.filter(function (r) { return r.menu === 'Ăn mặn'; }).length;
+    const veg = valid.filter(function (r) { return r.menu === 'Ăn chay'; }).length;
+
+    const seats = state.seatsPerTable;
+    const savoryTables = Math.ceil(savory / seats);
+    const vegTables = veg > 0 ? Math.ceil(veg / seats) : 0;
+    const savoryPct = total ? (savory / total) * 100 : 0;
+    const vegPct = total ? (veg / total) * 100 : 0;
+
+    $('seats-label').textContent = seats + ' khách/bàn';
+
+    summaryEl.innerHTML =
+      '<div class="catering-bar-wrap">' +
+        '<div class="catering-bar" role="img" aria-label="Tỷ lệ Ăn mặn ' + formatPercent(savory, total) + ', Ăn chay ' + formatPercent(veg, total) + '">' +
+          '<span class="bar-seg-savory" style="width:' + savoryPct.toFixed(2) + '%"></span>' +
+          '<span class="bar-seg-veg" style="width:' + vegPct.toFixed(2) + '%"></span>' +
+        '</div>' +
+        '<div class="catering-cards">' +
+          '<button type="button" class="catering-tile' + (state.filters.menu === 'Ăn mặn' ? ' is-selected' : '') + '" data-menu-pick="Ăn mặn">' +
+            '<span class="catering-tile-top"><span>Ăn mặn</span><span>' + formatPercent(savory, total) + '</span></span>' +
+            '<span class="catering-tile-num">' + savory.toLocaleString('vi-VN') + '</span>' +
+            '<span class="catering-tile-sub">Ước tính ~' + savoryTables + ' bàn mặn (' + seats + ' khách/bàn)</span>' +
+          '</button>' +
+          '<button type="button" class="catering-tile' + (state.filters.menu === 'Ăn chay' ? ' is-selected' : '') + '" data-menu-pick="Ăn chay">' +
+            '<span class="catering-tile-top"><span class="text-veg">Ăn chay</span><span>' + formatPercent(veg, total) + '</span></span>' +
+            '<span class="catering-tile-num text-veg">' + veg.toLocaleString('vi-VN') + '</span>' +
+            '<span class="catering-tile-sub">' + (veg > 0 ? (veg < seats ? veg + ' suất lẻ (hoặc 1 bàn riêng)' : '~' + vegTables + ' bàn chay') : 'Chưa có đăng ký chay') + '</span>' +
+          '</button>' +
+        '</div>' +
+      '</div>';
+
+    summaryEl.querySelectorAll('[data-menu-pick]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const menu = btn.getAttribute('data-menu-pick');
+        state.filters.menu = state.filters.menu === menu ? '' : menu;
+        state.page = 1;
+        syncFilterInputs();
+        renderAll();
+        $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+
+    // Vegetarian Placement by Department (huge operational value for BTC!)
+    const vegDepts = deptStats
+      .filter(function (d) { return d.veg > 0; })
+      .sort(function (a, b) { return b.veg - a.veg || a.department.localeCompare(b.department, 'vi'); });
+
+    if (!vegDepts.length) {
+      vegBox.innerHTML =
+        '<div class="insight-title">Phân bổ suất Ăn chay theo Bộ phận</div>' +
+        '<p style="margin:0;font-size:0.8rem;color:var(--ink-muted)">Hiện chưa có nhân sự nào đăng ký thực đơn Ăn chay.</p>';
+    } else {
+      vegBox.innerHTML =
+        '<div class="insight-title">Vị trí ' + veg + ' suất Ăn chay theo Bộ phận (nhấn để xem danh sách)</div>' +
+        '<div class="insight-pills">' +
+          vegDepts.map(function (d) {
+            return '<button type="button" class="insight-pill" data-veg-dept="' + escapeHtml(d.department) + '">' +
+              '<span>' + escapeHtml(d.department) + '</span>' +
+              '<strong>' + d.veg + '</strong>' +
+            '</button>';
+          }).join('') +
+        '</div>';
+
+      vegBox.querySelectorAll('[data-veg-dept]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          state.filters.department = btn.getAttribute('data-veg-dept');
+          state.filters.menu = 'Ăn chay';
+          state.filters.status = 'active';
+          state.page = 1;
+          syncFilterInputs();
+          renderAll();
+          $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      });
+    }
+  }
+
+  // ==================== STATUS TABS & PERSONNEL TABLE ====================
+  function renderStatusTabs() {
+    const validCount = getValidRecords().length;
+    const dupCount = state.enrichedRecords.filter(function (r) { return !r.isExcluded && r.dupType !== 'none'; }).length;
+    const allCount = state.enrichedRecords.length;
+
+    $('tab-count-active').textContent = String(validCount);
+    $('tab-count-dup').textContent = String(dupCount);
+    $('tab-count-all').textContent = String(allCount);
+
+    document.querySelectorAll('[data-status-tab]').forEach(function (btn) {
+      const val = btn.getAttribute('data-status-tab');
+      const isActive = state.filters.status === val;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    });
+  }
+
   function getFilteredRecords() {
     const f = state.filters;
     const normQuery = normalizeVi(f.search);
 
     const list = state.enrichedRecords.filter(function (r) {
+      if (f.status === 'active' && !isRecordValid(r)) return false;
+      if (f.status === 'duplicates' && (r.isExcluded || r.dupType === 'none')) return false;
+
       if (normQuery) {
         const hay = r.normName + ' ' + r.normDept + ' ' + normalizeVi(r.role) + ' ' + normalizeVi(r.hrNote);
         if (hay.indexOf(normQuery) === -1) return false;
       }
-      if (f.division && r.divisionId !== f.division) return false;
       if (f.department && r.department !== f.department) return false;
       if (f.role && r.role !== f.role) return false;
       if (f.menu && r.menu !== f.menu) return false;
-
-      if (f.status === 'active' && !isRecordCounted(r)) return false;
-      if (f.status === 'duplicates' && (r.isExcluded || r.dupType === 'none')) return false;
-      if (f.status === 'superseded' && !r.isSuperseded) return false;
-      if (f.status === 'excluded' && !r.isExcluded) return false;
-
       return true;
     });
 
@@ -858,9 +998,7 @@
       if (key === 'timestamp') {
         return ((a.tsMs - b.tsMs) || (a.rowNumber - b.rowNumber)) * dir;
       }
-      const va = String(a[key] || '');
-      const vb = String(b[key] || '');
-      return va.localeCompare(vb, 'vi') * dir;
+      return String(a[key] || '').localeCompare(String(b[key] || ''), 'vi') * dir;
     });
 
     return list;
@@ -872,7 +1010,7 @@
         (r.hrStatus ? '<span class="row-subtext">' + escapeHtml(r.hrStatus) + '</span>' : '');
     }
     if (r.dupType === 'same-dept-older') {
-      return '<span class="badge badge-dup-high">Trùng cũ (dòng #' + r.rowNumber + ')</span>' +
+      return '<span class="badge badge-dup-high">Trùng cũ (đã loại)</span>' +
         '<span class="row-subtext">' + escapeHtml(r.dupNote) + '</span>';
     }
     if (r.dupType === 'same-dept-latest') {
@@ -880,7 +1018,7 @@
         '<span class="row-subtext">' + escapeHtml(r.dupNote) + '</span>';
     }
     if (r.dupType === 'cross-dept') {
-      return '<span class="badge badge-dup-name">Nghi trùng tên</span>' +
+      return '<span class="badge badge-dup-name">Trùng tên khác phòng</span>' +
         '<span class="row-subtext">' + escapeHtml(r.dupNote) + '</span>';
     }
     return '<span class="badge badge-ok">Hợp lệ</span>' +
@@ -895,24 +1033,17 @@
     const start = (state.page - 1) * PAGE_SIZE;
     const slice = filtered.slice(start, start + PAGE_SIZE);
 
-    const hasAnyFilter = Boolean(
-      state.filters.search || state.filters.division || state.filters.department ||
-      state.filters.role || state.filters.menu || state.filters.status
-    );
-    $('reset-filters-btn').classList.toggle('hidden', !hasAnyFilter);
+    const hasFieldFilter = Boolean(state.filters.search || state.filters.department || state.filters.role || state.filters.menu);
+    $('reset-filters-btn').classList.toggle('hidden', !hasFieldFilter);
 
-    const countedInFiltered = filtered.filter(isRecordCounted).length;
-    $('filtered-summary').textContent =
-      'Hiển thị ' + filtered.length + ' bản ghi (' + countedInFiltered + ' hợp lệ tính tổng) / ' + state.enrichedRecords.length + ' tổng lượt nộp';
-    $('table-caption').textContent =
-      'Danh sách nhân sự đăng ký (' + filtered.length + ' kết quả · Trang ' + state.page + '/' + totalPages + ')';
+    $('filtered-summary').textContent = 'Hiển thị ' + filtered.length + ' bản ghi' +
+      (hasFieldFilter ? ' khớp bộ lọc' : '');
 
-    // Cập nhật icon sắp xếp
     document.querySelectorAll('.sort-btn').forEach(function (btn) {
       const k = btn.getAttribute('data-sort');
       const ind = btn.querySelector('.sort-ind');
       if (k === state.sort.key) {
-        ind.textContent = state.sort.dir === 'asc' ? '▲' : '▼';
+        ind.textContent = state.sort.dir === 'asc' ? 'ASC' : 'DESC';
       } else {
         ind.textContent = '';
       }
@@ -920,7 +1051,7 @@
 
     const tbody = $('personnel-tbody');
     if (!slice.length) {
-      tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state">Không tìm thấy nhân sự nào khớp bộ lọc hiện tại.</div></td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state">Không tìm thấy nhân sự nào khớp điều kiện lọc hiện tại.</div></td></tr>';
     } else {
       tbody.innerHTML = slice.map(function (r) {
         const menuBadge = r.menu === 'Ăn chay'
@@ -928,7 +1059,7 @@
           : '<span class="badge badge-savory">' + escapeHtml(r.menu || '—') + '</span>';
 
         let rowCls = '';
-        if (r.isExcluded || (state.dedupeEnabled && r.isSuperseded)) rowCls = 'row-superseded';
+        if (r.isExcluded || r.isSuperseded) rowCls = 'row-superseded';
         else if (r.dupType !== 'none') rowCls = 'row-duplicate-alert';
 
         return '<tr class="' + rowCls + '">' +
@@ -948,23 +1079,21 @@
       }).join('');
     }
 
-    $('page-info').textContent = 'Trang ' + state.page + ' / ' + totalPages + ' (' + filtered.length + ' dòng)';
+    $('page-info').textContent = 'Trang ' + state.page + ' / ' + totalPages + ' (' + filtered.length + ' bản ghi)';
     $('prev-page-btn').disabled = state.page <= 1;
     $('next-page-btn').disabled = state.page >= totalPages;
   }
 
   function syncFilterInputs() {
     $('search-input').value = state.filters.search;
-    $('filter-division').value = state.filters.division;
     $('filter-dept').value = state.filters.department;
     $('filter-role').value = state.filters.role;
     $('filter-menu').value = state.filters.menu;
-    $('filter-status').value = state.filters.status;
   }
 
   // ==================== ZERO-REGISTRATION MODAL ====================
   function openZeroDialog() {
-    const stats = getDepartmentStats(getCountedRecords()).filter(function (d) {
+    const stats = getDepartmentStats(getValidRecords()).filter(function (d) {
       return d.isOfficial && d.total === 0;
     });
 
@@ -973,13 +1102,13 @@
     const copyBtn = $('copy-reminder-btn');
 
     if (!stats.length) {
-      intro.textContent = 'Tuyệt vời! Toàn bộ 31 bộ phận trong cơ cấu tổ chức đều đã có nhân sự đăng ký.';
+      intro.textContent = 'Toàn bộ 31 bộ phận trong cơ cấu tổ chức đều đã có nhân sự đăng ký.';
       list.innerHTML = '';
       copyBtn.disabled = true;
     } else {
-      intro.textContent = 'Hiện còn ' + stats.length + ' / ' + ORG.ALL_DEPARTMENTS.length + ' bộ phận chưa có lượt đăng ký nào tính đến lúc này:';
+      intro.textContent = 'Hiện còn ' + stats.length + ' / ' + ORG.ALL_DEPARTMENTS.length + ' đơn vị chưa ghi nhận lượt đăng ký nào:';
       list.innerHTML = stats.map(function (d) {
-        return '<li><strong>' + escapeHtml(d.department) + '</strong> <span style="color:var(--text-muted)">(' + escapeHtml(d.divisionShort) + ')</span></li>';
+        return '<li><strong>' + escapeHtml(d.department) + '</strong> <span style="color:var(--ink-muted)">(' + escapeHtml(d.divisionShort) + ')</span></li>';
       }).join('');
       copyBtn.disabled = false;
     }
@@ -988,7 +1117,7 @@
   }
 
   async function copyZeroReminderText() {
-    const stats = getDepartmentStats(getCountedRecords()).filter(function (d) {
+    const stats = getDepartmentStats(getValidRecords()).filter(function (d) {
       return d.isOfficial && d.total === 0;
     });
     if (!stats.length) return;
@@ -1007,13 +1136,13 @@
     const text = lines.join('\n');
     try {
       await navigator.clipboard.writeText(text);
-      showToast('Đã sao chép tin nhắn nhắc nhở vào clipboard!');
+      showToast('Đã sao chép nội dung nhắc nhở.');
     } catch (e) {
       window.prompt('Sao chép nội dung nhắc nhở bên dưới:', text);
     }
   }
 
-  // ==================== EXPORTS (CSV & MULTI-SHEET EXCEL .XLS) ====================
+  // ==================== EXPORTS (CSV & 3-SHEET EXCEL .XLS) ====================
   function downloadBlob(content, filename, mimeType) {
     const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
@@ -1028,49 +1157,38 @@
 
   function dateStamp() {
     const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return y + m + day;
+    return d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
   }
 
   function exportFilteredCsv() {
     const rows = getFilteredRecords();
-    const header = ['STT', 'Dòng Sheet', 'Thời gian nộp', 'Họ tên', 'Thành phần', 'Bộ phận', 'Khối', 'Thực đơn', 'Tính vào tổng', 'Cảnh báo / Ghi chú'];
+    const header = ['STT', 'Dòng Sheet', 'Thời gian nộp', 'Họ tên', 'Thành phần', 'Bộ phận', 'Khối', 'Thực đơn', 'Tính vào tổng', 'Ghi chú rà soát'];
     const lines = [header.map(escapeCsv).join(',')];
 
     rows.forEach(function (r, idx) {
       const note = [r.dupNote, r.hrStatus, r.hrNote].filter(Boolean).join(' | ');
       lines.push([
-        idx + 1,
-        r.rowNumber,
-        formatDateTime(r.timestamp),
-        r.fullName,
-        r.role,
-        r.department,
-        r.divisionName,
-        r.menu,
-        isRecordCounted(r) ? 'Có' : 'Không',
-        note,
+        idx + 1, r.rowNumber, formatDateTime(r.timestamp), r.fullName, r.role,
+        r.department, r.divisionName, r.menu, isRecordValid(r) ? 'Có' : 'Không', note,
       ].map(escapeCsv).join(','));
     });
 
     downloadBlob('\uFEFF' + lines.join('\r\n'), 'NHLH27_DanhSach_' + dateStamp() + '.csv', 'text/csv;charset=utf-8;');
-    showToast('Đã xuất ' + rows.length + ' dòng ra file CSV.');
+    showToast('Đã xuất ' + rows.length + ' bản ghi ra file CSV.');
   }
 
-  function exportDeptSummaryCsv() {
-    const stats = getDepartmentStats(getCountedRecords());
-    const header = ['STT', 'Khối', 'Bộ phận', 'Tổng đăng ký', 'Ăn mặn', 'Ăn chay', 'Định mức', 'Tỷ lệ (%)'];
+  function exportDeptMatrixCsv() {
+    const stats = getDepartmentStats(getValidRecords());
+    const header = ['STT', 'Khối', 'Bộ phận', 'Tổng ĐK', 'CBNV', 'CTV', 'Thử việc', 'Hưu trí', 'Ăn mặn', 'Ăn chay', 'Bàn ước tính (' + state.seatsPerTable + '/bàn)'];
     const lines = [header.map(escapeCsv).join(',')];
 
     stats.forEach(function (d, idx) {
-      const pct = d.quota > 0 ? Math.round((d.total / d.quota) * 1000) / 10 + '%' : '';
-      lines.push([idx + 1, d.divisionName, d.department, d.total, d.savory, d.veg, d.quota || '', pct].map(escapeCsv).join(','));
+      const tables = d.total > 0 ? (d.total / state.seatsPerTable).toFixed(1) : '0';
+      lines.push([idx + 1, d.divisionName, d.department, d.total, d.cbnv, d.ctv, d.thuviec, d.huutri, d.savory, d.veg, tables].map(escapeCsv).join(','));
     });
 
-    downloadBlob('\uFEFF' + lines.join('\r\n'), 'NHLH27_TongHopBoPhan_' + dateStamp() + '.csv', 'text/csv;charset=utf-8;');
-    showToast('Đã xuất bảng tổng hợp bộ phận (.csv).');
+    downloadBlob('\uFEFF' + lines.join('\r\n'), 'NHLH27_MaTranBoPhan_' + dateStamp() + '.csv', 'text/csv;charset=utf-8;');
+    showToast('Đã xuất Ma trận 31 Bộ phận (.csv).');
   }
 
   function buildXmlSheet(name, headers, rows) {
@@ -1081,8 +1199,7 @@
     const bodyRows = rows.map(function (row) {
       const cells = row.map(function (val) {
         const isNum = typeof val === 'number' && !isNaN(val);
-        const type = isNum ? 'Number' : 'String';
-        return '<Cell><Data ss:Type="' + type + '">' + escapeXml(isNum ? val : (val == null ? '' : val)) + '</Data></Cell>';
+        return '<Cell><Data ss:Type="' + (isNum ? 'Number' : 'String') + '">' + escapeXml(isNum ? val : (val == null ? '' : val)) + '</Data></Cell>';
       }).join('');
       return '<Row>' + cells + '</Row>';
     }).join('');
@@ -1093,44 +1210,36 @@
   }
 
   function exportMultiSheetExcel() {
-    const counted = getCountedRecords();
-    const deptStats = getDepartmentStats(counted);
+    const valid = getValidRecords();
+    const deptStats = getDepartmentStats(valid);
+    const savory = valid.filter(function (r) { return r.menu === 'Ăn mặn'; }).length;
+    const veg = valid.filter(function (r) { return r.menu === 'Ăn chay'; }).length;
 
-    const savory = counted.filter(function (r) { return r.menu === 'Ăn mặn'; }).length;
-    const veg = counted.filter(function (r) { return r.menu === 'Ăn chay'; }).length;
-
-    const sheet1Rows = counted.map(function (r, idx) {
+    const sheet1Rows = valid.map(function (r, idx) {
       return [
-        idx + 1,
-        r.rowNumber,
-        formatDateTime(r.timestamp),
-        r.fullName,
-        r.role,
-        r.department,
-        r.divisionName,
-        r.menu,
-        [r.dupNote, r.hrNote].filter(Boolean).join(' | '),
+        idx + 1, r.rowNumber, formatDateTime(r.timestamp), r.fullName, r.role,
+        r.department, r.divisionName, r.menu, [r.dupNote, r.hrNote].filter(Boolean).join(' | '),
       ];
     });
 
     const sheet2Rows = deptStats.map(function (d, idx) {
       return [
-        idx + 1,
-        d.divisionName,
-        d.department,
-        d.total,
-        d.savory,
-        d.veg,
-        d.quota || '',
-        d.quota > 0 ? Math.round((d.total / d.quota) * 1000) / 10 + '%' : '',
+        idx + 1, d.divisionName, d.department, d.total, d.cbnv, d.ctv, d.thuviec, d.huutri,
+        d.savory, d.veg, d.total > 0 ? Number((d.total / state.seatsPerTable).toFixed(1)) : 0,
       ];
     });
 
     const sheet3Rows = [
-      ['Ăn mặn', savory, formatPercent(savory, counted.length), Math.ceil(savory / state.seatsPerTable)],
-      ['Ăn chay', veg, formatPercent(veg, counted.length), Math.ceil(veg / state.seatsPerTable)],
-      ['TỔNG CỘNG', counted.length, '100%', Math.ceil(counted.length / state.seatsPerTable)],
+      ['Ăn mặn', savory, formatPercent(savory, valid.length), Math.ceil(savory / state.seatsPerTable)],
+      ['Ăn chay', veg, formatPercent(veg, valid.length), veg > 0 ? Math.ceil(veg / state.seatsPerTable) : 0],
+      ['TỔNG CỘNG', valid.length, '100%', Math.ceil(savory / state.seatsPerTable) + (veg > 0 ? Math.ceil(veg / state.seatsPerTable) : 0)],
+      ['', '', '', ''],
+      ['CHI TIẾT SUẤT ĂN CHAY THEO BỘ PHẬN', 'Số suất', '', ''],
     ];
+
+    deptStats.filter(function (d) { return d.veg > 0; }).forEach(function (d) {
+      sheet3Rows.push([d.department, d.veg, d.divisionShort, '']);
+    });
 
     const xml =
       '<?xml version="1.0" encoding="UTF-8"?>\n' +
@@ -1140,15 +1249,15 @@
       'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
       'xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">\n' +
       '<Styles>' +
-        '<Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#9A0F0F" ss:Pattern="Solid"/></Style>' +
+        '<Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#9B1C1C" ss:Pattern="Solid"/></Style>' +
       '</Styles>' +
       buildXmlSheet('Danh sach hop le', ['STT', 'Dòng Sheet', 'Thời gian', 'Họ tên', 'Thành phần', 'Bộ phận', 'Khối', 'Thực đơn', 'Ghi chú'], sheet1Rows) +
-      buildXmlSheet('Tong hop bo phan', ['STT', 'Khối', 'Bộ phận', 'Tổng ĐK', 'Ăn mặn', 'Ăn chay', 'Định mức', 'Tỷ lệ (%)'], sheet2Rows) +
-      buildXmlSheet('Tong hop thuc don', ['Thực đơn', 'Số lượng', 'Tỷ lệ', 'Số bàn ước tính (' + state.seatsPerTable + '/bàn)'], sheet3Rows) +
+      buildXmlSheet('Ma tran 31 bo phan', ['STT', 'Khối', 'Bộ phận', 'Tổng ĐK', 'CBNV', 'CTV', 'Thử việc', 'Hưu trí', 'Ăn mặn', 'Ăn chay', 'Bàn (' + state.seatsPerTable + '/bàn)'], sheet2Rows) +
+      buildXmlSheet('Tong hop dat tiec', ['Hạng mục', 'Số lượng', 'Tỷ lệ / Khối', 'Số bàn ước tính'], sheet3Rows) +
       '</Workbook>';
 
-    downloadBlob(xml, 'NHLH27_BaoCaoHR_' + dateStamp() + '.xls', 'application/vnd.ms-excel;charset=utf-8;');
-    showToast('Đã xuất file Excel 3 sheet (.xls).');
+    downloadBlob(xml, 'NHLH27_BaoCaoBTC_' + dateStamp() + '.xls', 'application/vnd.ms-excel;charset=utf-8;');
+    showToast('Đã xuất file Excel 3 sheet cho Ban Tổ Chức.');
   }
 
   // ==================== EVENT LISTENERS ====================
@@ -1162,19 +1271,17 @@
 
       errBox.classList.add('hidden');
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Đang xác thực & tải dữ liệu…';
+      submitBtn.querySelector('span').textContent = 'Đang xác thực và tải dữ liệu...';
 
       try {
         await fetchLiveData(apiUrl, pin, false);
       } catch (err) {
         errBox.textContent = err && err.message ? err.message : 'Không thể kết nối tới Google Apps Script.';
         errBox.classList.remove('hidden');
-        if (!apiUrl) {
-          $('auth-api-details').open = true;
-        }
+        if (!apiUrl) $('auth-api-details').open = true;
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Đăng nhập & tải dữ liệu trực tiếp';
+        submitBtn.querySelector('span').textContent = 'Đăng nhập xem báo cáo';
       }
     });
 
@@ -1188,22 +1295,39 @@
         return;
       }
       const btn = $('refresh-btn');
+      const label = btn.querySelector('span');
       btn.disabled = true;
-      btn.textContent = 'Đang tải…';
+      label.textContent = 'Đang tải...';
       try {
         await fetchLiveData(state.apiUrl, state.pin, false);
       } catch (err) {
-        showToast('Lỗi đồng bộ: ' + (err.message || err));
+        showToast('Lỗi cập nhật: ' + (err.message || err));
       } finally {
         btn.disabled = false;
-        btn.textContent = '↻ Làm mới';
+        label.textContent = 'Làm mới';
       }
     });
 
-    $('dedupe-toggle').addEventListener('change', function (e) {
-      state.dedupeEnabled = e.target.checked;
-      renderAll();
+    // Department view mode toggle (Chart vs BTC Matrix)
+    $('view-chart-btn').addEventListener('click', function () {
+      state.deptViewMode = 'chart';
+      const v = getValidRecords();
+      renderDepartmentSection(v, getDepartmentStats(v));
     });
+    $('view-matrix-btn').addEventListener('click', function () {
+      state.deptViewMode = 'matrix';
+      const v = getValidRecords();
+      renderDepartmentSection(v, getDepartmentStats(v));
+    });
+
+    // Inline banquet table-size stepper
+    function adjustSeats(delta) {
+      state.seatsPerTable = Math.max(6, Math.min(16, state.seatsPerTable + delta));
+      localStorage.setItem(STORAGE_KEYS.SEATS, String(state.seatsPerTable));
+      renderAll();
+    }
+    $('seats-dec-btn').addEventListener('click', function () { adjustSeats(-1); });
+    $('seats-inc-btn').addEventListener('click', function () { adjustSeats(1); });
 
     // Clickable KPI shortcuts
     function bindClickableCard(id, handler) {
@@ -1217,28 +1341,14 @@
       });
     }
 
-    bindClickableCard('kpi-savory-card', function () {
-      state.filters.menu = state.filters.menu === 'Ăn mặn' ? '' : 'Ăn mặn';
-      state.page = 1;
-      syncFilterInputs();
-      renderTable();
-      $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    bindClickableCard('kpi-menu-card', function () {
+      $('catering-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
-
-    bindClickableCard('kpi-veg-card', function () {
-      state.filters.menu = state.filters.menu === 'Ăn chay' ? '' : 'Ăn chay';
-      state.page = 1;
-      syncFilterInputs();
-      renderTable();
-      $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-
     bindClickableCard('kpi-coverage-card', openZeroDialog);
-
     bindClickableCard('kpi-dup-card', function () {
-      state.filters.status = state.filters.status === 'duplicates' ? '' : 'duplicates';
+      state.filters.status = 'duplicates';
       state.page = 1;
-      syncFilterInputs();
+      renderStatusTabs();
       renderTable();
       $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
@@ -1248,31 +1358,7 @@
     $('open-zero-btn').addEventListener('click', openZeroDialog);
     $('copy-reminder-btn').addEventListener('click', copyZeroReminderText);
 
-    $('open-settings-btn').addEventListener('click', function () {
-      $('settings-api-url').value = state.apiUrl;
-      $('settings-seats').value = String(state.seatsPerTable);
-      $('settings-refresh').value = String(state.refreshMinutes);
-      $('settings-dialog').showModal();
-    });
-
-    $('settings-form').addEventListener('submit', function (e) {
-      e.preventDefault();
-      state.apiUrl = $('settings-api-url').value.trim();
-      state.seatsPerTable = Math.max(4, Math.min(20, Number($('settings-seats').value) || 10));
-      state.refreshMinutes = Math.max(0, Math.min(60, Number($('settings-refresh').value) || 0));
-
-      localStorage.setItem(STORAGE_KEYS.API_URL, state.apiUrl);
-      localStorage.setItem(STORAGE_KEYS.SEATS, String(state.seatsPerTable));
-      localStorage.setItem(STORAGE_KEYS.REFRESH_MIN, String(state.refreshMinutes));
-
-      $('auth-api-url').value = state.apiUrl;
-      updateAutoRefreshTimer();
-      renderAll();
-      $('settings-dialog').close();
-      showToast('Đã lưu cài đặt.');
-    });
-
-    // Export buttons
+    // Export actions
     $('export-filtered-csv-btn').addEventListener('click', exportFilteredCsv);
     $('do-export-excel-btn').addEventListener('click', function () {
       exportMultiSheetExcel();
@@ -1283,7 +1369,7 @@
       $('export-dialog').close();
     });
     $('do-export-csv-dept-btn').addEventListener('click', function () {
-      exportDeptSummaryCsv();
+      exportDeptMatrixCsv();
       $('export-dialog').close();
     });
     $('do-print-btn').addEventListener('click', function () {
@@ -1291,15 +1377,19 @@
       window.print();
     });
 
-    // Filters & search
-    $('search-input').addEventListener('input', function (e) {
-      state.filters.search = e.target.value;
-      state.page = 1;
-      renderTable();
+    // Status tabs
+    document.querySelectorAll('[data-status-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.filters.status = btn.getAttribute('data-status-tab');
+        state.page = 1;
+        renderStatusTabs();
+        renderTable();
+      });
     });
 
-    $('filter-division').addEventListener('change', function (e) {
-      state.filters.division = e.target.value;
+    // Filter controls
+    $('search-input').addEventListener('input', function (e) {
+      state.filters.search = e.target.value;
       state.page = 1;
       renderTable();
     });
@@ -1313,23 +1403,20 @@
     $('filter-role').addEventListener('change', function (e) {
       state.filters.role = e.target.value;
       state.page = 1;
-      renderTable();
+      renderAll();
     });
 
     $('filter-menu').addEventListener('change', function (e) {
       state.filters.menu = e.target.value;
       state.page = 1;
-      renderTable();
-    });
-
-    $('filter-status').addEventListener('change', function (e) {
-      state.filters.status = e.target.value;
-      state.page = 1;
-      renderTable();
+      renderAll();
     });
 
     $('reset-filters-btn').addEventListener('click', function () {
-      state.filters = { search: '', division: '', department: '', role: '', menu: '', status: '' };
+      state.filters.search = '';
+      state.filters.department = '';
+      state.filters.role = '';
+      state.filters.menu = '';
       state.page = 1;
       syncFilterInputs();
       renderAll();
@@ -1356,7 +1443,6 @@
         renderTable();
       }
     });
-
     $('next-page-btn').addEventListener('click', function () {
       state.page += 1;
       renderTable();
@@ -1369,7 +1455,6 @@
     initDialogFallbacks();
     bindEvents();
 
-    // Cập nhật text sự kiện từ config.js
     if (CONFIG.EVENT_TITLE) $('event-title').textContent = CONFIG.EVENT_TITLE;
     if (CONFIG.EVENT_DATE_TEXT) $('event-date-text').textContent = CONFIG.EVENT_DATE_TEXT;
     if (CONFIG.EVENT_VENUE) $('event-venue-text').textContent = CONFIG.EVENT_VENUE;
@@ -1380,11 +1465,8 @@
 
     $('auth-countdown').textContent = getDeadlineText();
     $('auth-api-url').value = state.apiUrl;
-    if (!state.apiUrl) {
-      $('auth-api-details').open = true;
-    }
+    if (!state.apiUrl) $('auth-api-details').open = true;
 
-    // Khôi phục phiên đăng nhập trong cùng tab nếu có
     const savedMode = sessionStorage.getItem(STORAGE_KEYS.MODE_SESSION);
     const savedPin = sessionStorage.getItem(STORAGE_KEYS.PIN_SESSION);
     if (savedMode === 'live' && savedPin && state.apiUrl) {

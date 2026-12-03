@@ -1,5 +1,6 @@
-# Internal reference files kept local only
+# Internal reference & local feedback files kept local only
 ref/
+error/
 createForm.gs
 
 # Build & OS artifacts

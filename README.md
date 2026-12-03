@@ -3,20 +3,14 @@
 Cổng theo dõi đăng ký nhân sự trực tuyến (lưu trữ miễn phí trên **GitHub Pages**), kết nối dữ liệu thời gian thực từ **Google Form / Google Sheets** qua **Google Apps Script** có bảo vệ bằng **mã PIN HR**.
 
 ## Tính năng chính
-- **Bảo vệ danh sách nhân sự bằng mã PIN HR**: Trình duyệt không đọc trực tiếp Google Sheet công khai; mọi dữ liệu chỉ được trả về khi Google Apps Script xác thực đúng mã PIN (lưu dưới dạng hash SHA-256 + tự khóa tạm nếu nhập sai quá nhiều lần).
-- **Khớp 100% biểu mẫu thực tế**: Theo dõi đủ **4 Thành phần**, **31 Bộ phận** (chia theo 5 Khối) và **Thực đơn (`Ăn mặn` / `Ăn chay`)**, kèm đồng hồ đếm ngược hạn đăng ký `10/12/2026`.
-- **Phát hiện trùng lặp thông minh (hỗ trợ tiếng Việt không dấu)**:
-  - Tự động nhận diện trường hợp nhân viên nộp nhiều lần cùng bộ phận (VD: nộp lại để đổi từ `Ăn mặn` sang `Ăn chay`) và cho phép bật/tắt chế độ **giữ bản mới nhất** khi tính tổng đặt tiệc.
-  - Cảnh báo nhẹ các trường hợp trùng họ tên ở khác bộ phận để HR kiểm tra.
-  - Hỗ trợ cột tùy chọn `Trạng thái` / `Ghi chú` ngay trên Google Sheet (HR gõ `Hủy` / `Trùng` / `Bỏ qua` sẽ tự loại khỏi số liệu tổng).
-- **Theo dõi độ phủ 31 bộ phận & Định mức (tùy chọn)**:
-  - Đánh dấu nổi bật các bộ phận chưa có ai đăng ký (`0`) và cung cấp nút **Sao chép tin nhắn nhắc Zalo/Email** 1 chạm.
-  - Tự động đọc tab `Định mức` trên Google Sheet (nếu có) để hiển thị `% hoàn thành` từng phòng.
-- **Xuất báo cáo cho HR & Đặt tiệc**:
-  - Xuất **Excel 3 sheet (`.xls`)**: *Danh sách hợp lệ*, *Tổng hợp 31 bộ phận*, *Tổng hợp thực đơn & số bàn ước tính*.
-  - Xuất **CSV UTF-8 (BOM)** mở thẳng trong Excel không lỗi font tiếng Việt.
-  - Giao diện in gọn gàng (`In / Lưu PDF`).
-- **Chế độ Demo tích hợp sẵn**: HR có thể bấm *"Xem thử Dashboard với dữ liệu mẫu"* ngay lập tức để kiểm tra giao diện trước khi nối Google Sheet thật.
+- **Bảo vệ danh sách nhân sự bằng mã PIN**: Dữ liệu chỉ được trả về khi Google Apps Script xác thực đúng mã PIN (hash SHA-256 + tự khóa tạm nếu nhập sai nhiều lần).
+- **Phân tích chuyên sâu 3 trường dữ liệu cho Ban Tổ Chức (`Bộ phận`, `Thành phần`, `Thực đơn`)**:
+  - **5 Khối & 31 Bộ phận**: Thanh tổng hợp nhanh theo 5 Khối, chuyển đổi linh hoạt giữa **Biểu đồ ngang (Ăn mặn / Ăn chay)** và **Ma trận BTC** (`Tổng | CBNV | CTV | Thử việc | Hưu trí | Ăn mặn | Ăn chay | Bàn ước tính`).
+  - **Cơ cấu Thành phần**: Phân bổ 4 nhóm đối tượng kèm ghi chú đơn vị tập trung CTV, Thử việc và Cán bộ hưu trí cho công tác đón tiếp.
+  - **Phân bổ Thực đơn & Đặt tiệc**: Bộ tính nhanh số bàn tiệc theo số khách/bàn (`6–16 khách/bàn`) và danh sách vị trí **từng bộ phận có suất Ăn chay** (nhấn để xem ngay tên nhân sự).
+  - **Đơn vị chưa đăng ký**: Đánh dấu các phòng chưa có đăng ký (`0`) kèm nút sao chép tin nhắn nhắc nhở 1 chạm.
+- **Tự động phát hiện và lọc trùng tiếng Việt không dấu**: Tự giữ lần nộp mới nhất của cùng nhân sự trong bộ phận và tách riêng tab **Cần rà soát** để HR đối chiếu.
+- **Xuất báo cáo BTC**: File **Excel 3 sheet (`.xls`)** (*Danh sách hợp lệ*, *Ma trận 31 bộ phận*, *Tổng hợp đặt tiệc & vị trí ăn chay*), CSV UTF-8 mở thẳng Excel, và bố cục in chuẩn PDF.
 
 ---
 

@@ -3,22 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HR Dashboard · Ngày hội Lữ hành Saigontourist Travel 2027</title>
-  <meta name="description" content="Cổng theo dõi đăng ký nhân sự Ngày hội Lữ hành Saigontourist Travel 2027 dành cho Phòng Nhân sự - Hành chánh.">
+  <title>Báo cáo Đăng ký · Ngày hội Lữ hành Saigontourist Travel 2027</title>
+  <meta name="description" content="Cổng theo dõi và phân tích đăng ký nhân sự Ngày hội Lữ hành Saigontourist Travel 2027 dành cho Ban Tổ Chức và Phòng Nhân sự.">
   <meta name="robots" content="noindex, nofollow">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body>
-  <!-- ==================== MÀN HÌNH XÁC THỰC MÃ PIN HR ==================== -->
+  <!-- ==================== MÀN HÌNH ĐĂNG NHẬP PIN ==================== -->
   <section id="auth-screen" class="auth-screen" aria-labelledby="auth-title">
     <div class="auth-card">
-      <div class="auth-banner">
-        <div class="auth-badge">SAIGONTOURIST TRAVEL · CỔNG HR</div>
+      <div class="auth-header">
+        <div class="brand-kicker">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>SAIGONTOURIST TRAVEL · BAN TỔ CHỨC &amp; NHÂN SỰ</span>
+        </div>
         <h1 id="auth-title">Ngày hội Lữ hành 2027</h1>
-        <p>Chào đón Xuân Đinh Mùi 2027 · Theo dõi đăng ký nhân sự &amp; đặt tiệc</p>
+        <p class="auth-subtitle">Chào đón Xuân Đinh Mùi 2027 · Tổng hợp đăng ký theo Bộ phận, Thành phần &amp; Thực đơn</p>
       </div>
 
       <div class="auth-body">
@@ -26,217 +29,284 @@
 
         <form id="auth-form" novalidate>
           <div class="field-group">
-            <label for="pin-input">Mã PIN truy cập HR</label>
+            <label for="pin-input">Mã PIN truy cập</label>
             <input
               id="pin-input"
               class="input"
               type="password"
               inputmode="text"
               autocomplete="current-password"
-              placeholder="Nhập mã PIN nội bộ HR..."
+              placeholder="Nhập mã PIN nội bộ..."
               required
               autofocus
             >
-            <p class="field-hint">Mã PIN được kiểm tra trực tiếp trên Google Apps Script để bảo vệ danh sách nhân sự.</p>
+            <p class="field-hint">Dữ liệu được xác thực trực tiếp trên Google Apps Script.</p>
           </div>
 
           <details id="auth-api-details" class="auth-config-details">
-            <summary>Cấu hình Google Apps Script API URL</summary>
+            <summary>Cấu hình API URL</summary>
             <div class="field-group" style="margin-block-end: 0;">
-              <label for="auth-api-url">Web App URL (…/exec)</label>
+              <label for="auth-api-url">Apps Script Web App URL</label>
               <input
                 id="auth-api-url"
                 class="input"
                 type="url"
                 placeholder="https://script.google.com/macros/s/.../exec"
               >
-              <p class="field-hint">Tự động lưu trên trình duyệt này, hoặc đặt cố định trong file <code>config.js</code>.</p>
+              <p class="field-hint">Tự động lưu trên trình duyệt này hoặc cấu hình trong <code>config.js</code>.</p>
             </div>
           </details>
 
-          <div class="auth-actions">
-            <button id="auth-submit-btn" type="submit" class="btn btn-primary">
-              Đăng nhập &amp; tải dữ liệu trực tiếp
-            </button>
-          </div>
+          <button id="auth-submit-btn" type="submit" class="btn btn-primary btn-block">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
+            <span>Đăng nhập xem báo cáo</span>
+          </button>
         </form>
 
-        <div class="auth-divider">hoặc kiểm thử nhanh</div>
-
-        <div class="auth-actions">
-          <button id="enter-demo-btn" type="button" class="btn btn-soft">
-            Xem thử Dashboard với dữ liệu mẫu (Demo)
-          </button>
-        </div>
-
-        <div class="auth-meta-footer">
+        <div class="auth-footer">
           <span id="auth-countdown">Hạn đăng ký: trước 10/12/2026</span>
-          <a id="auth-form-link" href="https://docs.google.com/forms/d/1mSncF4gbgye3qZUzjmEuC658jJvw6r6cjonDN-lAX9k/viewform" target="_blank" rel="noopener noreferrer">
-            Mở Google Form ↗
-          </a>
+          <div class="auth-footer-links">
+            <button id="enter-demo-btn" type="button" class="link-btn">Xem bản mẫu</button>
+            <span aria-hidden="true">·</span>
+            <a id="auth-form-link" href="https://docs.google.com/forms/d/1mSncF4gbgye3qZUzjmEuC658jJvw6r6cjonDN-lAX9k/viewform" target="_blank" rel="noopener noreferrer">
+              Biểu mẫu đăng ký
+            </a>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ==================== GIAO DIỆN DASHBOARD CHÍNH ==================== -->
+  <!-- ==================== DASHBOARD CHÍNH CHO BAN TỔ CHỨC ==================== -->
   <div id="dashboard-screen" class="app-shell hidden">
     <div id="demo-ribbon" class="demo-ribbon hidden" role="status">
-      <div>
-        <strong>Chế độ dữ liệu mẫu (Demo):</strong> Bạn đang xem 115 lượt đăng ký mô phỏng (bao gồm 3 lượt trùng &amp; 3 bộ phận chưa đăng ký).
-      </div>
+      <span><strong>Chế độ bản mẫu:</strong> Đang hiển thị dữ liệu mô phỏng để kiểm thử giao diện.</span>
       <button id="demo-switch-live-btn" type="button" class="btn btn-sm">Kết nối dữ liệu thật</button>
     </div>
 
     <header class="topbar">
-      <div class="topbar-title-wrap">
-        <div class="topbar-kicker">
-          <span id="source-pill" class="pill pill-live"><span class="dot"></span> Dữ liệu trực tiếp</span>
-          <span id="deadline-pill" class="pill pill-gold">Đang tính thời hạn…</span>
+      <div class="topbar-main">
+        <div class="topbar-eyebrow">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-label">SAIGONTOURIST TRAVEL</span>
+          <span class="sep" aria-hidden="true">/</span>
+          <span id="source-pill" class="status-pill is-live">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="source-pill-text">Dữ liệu trực tiếp</span>
+          </span>
+          <span id="deadline-pill" class="deadline-pill">Đang tính thời hạn</span>
         </div>
         <h1 id="event-title">Ngày hội Lữ hành Saigontourist Travel 2027</h1>
         <p class="topbar-meta">
           <span id="event-date-text">Thứ Sáu, 29/01/2027 (17g30 – 21g30)</span>
+          <span class="meta-dot" aria-hidden="true"></span>
           <span id="event-venue-text">Khu Du lịch Văn Thánh, TP. Hồ Chí Minh</span>
+          <span class="meta-dot" aria-hidden="true"></span>
+          <span>Cập nhật: <strong id="last-sync-text">—</strong></span>
         </p>
       </div>
 
       <div class="topbar-actions">
-        <button id="refresh-btn" type="button" class="btn btn-highlight">↻ Làm mới</button>
-        <button id="open-export-btn" type="button" class="btn">⬇ Xuất báo cáo</button>
-        <a id="open-form-link" class="btn" href="https://docs.google.com/forms/d/1mSncF4gbgye3qZUzjmEuC658jJvw6r6cjonDN-lAX9k/viewform" target="_blank" rel="noopener noreferrer">
-          Mở Form ↗
-        </a>
-        <button id="open-settings-btn" type="button" class="btn">⚙ Cài đặt</button>
-        <button id="lock-btn" type="button" class="btn">🔒 Khóa</button>
+        <button id="refresh-btn" type="button" class="btn">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span>Làm mới</span>
+        </button>
+        <button id="open-export-btn" type="button" class="btn btn-primary">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Xuất báo cáo</span>
+        </button>
+        <button id="lock-btn" type="button" class="btn">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span>Khóa</span>
+        </button>
       </div>
     </header>
 
-    <div class="status-bar">
-      <div>
-        Cập nhật lúc: <strong id="last-sync-text">—</strong>
-        <span id="sheet-source-text"></span>
-      </div>
-      <label class="toggle-label">
-        <input id="dedupe-toggle" type="checkbox" checked>
-        Tự động loại bản trùng cũ (giữ lần nộp mới nhất của cùng nhân sự)
-      </label>
-    </div>
-
-    <main>
-      <!-- KPI CARDS -->
-      <section class="kpi-grid" aria-label="Chỉ số tổng quan">
-        <article class="kpi-card" style="--accent: var(--crimson);">
-          <div class="kpi-label"><span>Tổng đăng ký hợp lệ</span></div>
+    <main class="main-stack">
+      <!-- ==================== 4 CHỈ SỐ CỐT LÕI CHO BAN TỔ CHỨC ==================== -->
+      <section class="kpi-grid" aria-label="Tổng quan nhanh cho Ban Tổ Chức">
+        <article class="kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">Tổng tham dự hợp lệ</span>
+            <span id="kpi-today-badge" class="kpi-delta hidden">+0 hôm nay</span>
+          </div>
           <div id="kpi-total" class="kpi-value">0</div>
           <div id="kpi-total-sub" class="kpi-sub">0 lượt nộp gốc</div>
         </article>
 
-        <article id="kpi-savory-card" class="kpi-card is-clickable" style="--accent: #b42318;" tabindex="0" role="button" aria-label="Lọc danh sách Ăn mặn">
-          <div class="kpi-label"><span>Thực đơn: Ăn mặn</span></div>
-          <div id="kpi-savory" class="kpi-value">0</div>
-          <div id="kpi-savory-sub" class="kpi-sub">0% tổng hợp lệ</div>
+        <article id="kpi-menu-card" class="kpi-card is-interactive" tabindex="0" role="button" aria-label="Xem chi tiết phân bổ Thực đơn">
+          <div class="kpi-top">
+            <span class="kpi-label">Thực đơn đặt tiệc</span>
+            <span id="kpi-tables-badge" class="kpi-tag">0 bàn</span>
+          </div>
+          <div class="kpi-split">
+            <span><strong id="kpi-savory">0</strong> Mặn</span>
+            <span class="kpi-slash" aria-hidden="true">/</span>
+            <span class="text-veg"><strong id="kpi-veg">0</strong> Chay</span>
+          </div>
+          <div class="micro-bar" aria-hidden="true">
+            <span id="kpi-bar-savory" class="micro-bar-savory" style="width: 100%"></span>
+            <span id="kpi-bar-veg" class="micro-bar-veg" style="width: 0%"></span>
+          </div>
+          <div id="kpi-menu-sub" class="kpi-sub">0% Mặn · 0% Chay</div>
         </article>
 
-        <article id="kpi-veg-card" class="kpi-card is-clickable" style="--accent: var(--veg);" tabindex="0" role="button" aria-label="Lọc danh sách Ăn chay">
-          <div class="kpi-label"><span>Thực đơn: Ăn chay</span></div>
-          <div id="kpi-veg" class="kpi-value">0</div>
-          <div id="kpi-veg-sub" class="kpi-sub">0% tổng hợp lệ</div>
-        </article>
-
-        <article id="kpi-coverage-card" class="kpi-card is-clickable" style="--accent: var(--info);" tabindex="0" role="button" aria-label="Xem danh sách bộ phận chưa đăng ký">
-          <div class="kpi-label"><span>Độ phủ đơn vị</span></div>
+        <article id="kpi-coverage-card" class="kpi-card is-interactive" tabindex="0" role="button" aria-label="Xem các đơn vị chưa đăng ký">
+          <div class="kpi-top">
+            <span class="kpi-label">Độ phủ Bộ phận</span>
+            <span id="kpi-zero-tag" class="kpi-tag is-warn">0 chưa ĐK</span>
+          </div>
           <div id="kpi-coverage" class="kpi-value">0 / 31</div>
-          <div id="kpi-coverage-sub" class="kpi-sub">Nhấn để xem đơn vị chưa đăng ký</div>
+          <div id="kpi-coverage-sub" class="kpi-sub">Nhấn xem danh sách đơn vị chưa đăng ký</div>
         </article>
 
-        <article id="kpi-dup-card" class="kpi-card is-clickable" style="--accent: var(--warn);" tabindex="0" role="button" aria-label="Lọc các bản ghi nghi trùng lặp">
-          <div class="kpi-label"><span>Cần rà soát trùng</span></div>
+        <article id="kpi-dup-card" class="kpi-card is-interactive" tabindex="0" role="button" aria-label="Lọc danh sách nghi trùng lặp">
+          <div class="kpi-top">
+            <span class="kpi-label">Bản ghi cần rà soát</span>
+            <span class="kpi-tag">Tự lọc trùng cũ</span>
+          </div>
           <div id="kpi-dup" class="kpi-value">0</div>
-          <div id="kpi-dup-sub" class="kpi-sub">Trùng họ tên / bộ phận</div>
+          <div id="kpi-dup-sub" class="kpi-sub">Không phát hiện trùng lặp</div>
         </article>
       </section>
 
-      <!-- ANALYTICS ROW 1 -->
-      <section class="analytics-grid" aria-label="Phân tích theo đơn vị và thực đơn">
-        <article class="card col-7">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">Phân bổ theo Khối &amp; 31 Bộ phận</h2>
-              <p class="card-subtitle">Nhấn vào bất kỳ bộ phận nào để lọc danh sách nhân sự bên dưới. Ô màu vàng là đơn vị chưa có đăng ký.</p>
-            </div>
-            <button id="open-zero-btn" type="button" class="btn btn-sm btn-soft">
-              Nhắc đơn vị chưa ĐK (<span id="zero-count-badge">0</span>)
-            </button>
+      <!-- ==================== TẦNG 1: PHÂN TÍCH KHỐI & 31 BỘ PHẬN ==================== -->
+      <section class="card" aria-labelledby="dept-section-title">
+        <div class="card-head">
+          <div>
+            <h2 id="dept-section-title" class="card-title">Phân bổ theo Khối &amp; 31 Bộ phận</h2>
+            <p class="card-subtitle">Tổng hợp theo đơn vị tổ chức, kết hợp Thực đơn và Thành phần để Ban Tổ Chức phân khu bàn tiệc</p>
           </div>
 
-          <div id="division-chips" class="chip-row" role="group" aria-label="Lọc theo Khối"></div>
+          <div class="card-head-controls">
+            <div class="segmented" role="group" aria-label="Chế độ hiển thị bộ phận">
+              <button id="view-chart-btn" type="button" class="seg-btn is-active" aria-pressed="true">Biểu đồ</button>
+              <button id="view-matrix-btn" type="button" class="seg-btn" aria-pressed="false">Ma trận BTC</button>
+            </div>
+            <button id="open-zero-btn" type="button" class="btn btn-sm">
+              <span>Đơn vị chưa ĐK</span>
+              <span id="zero-count-badge" class="count-pill">0</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 5 Khối Interactive Summary Strip -->
+        <div id="division-summary-grid" class="division-strip" role="group" aria-label="Tổng hợp theo 5 Khối"></div>
+
+        <!-- View A: Clean Horizontal Bar Visualization -->
+        <div id="dept-chart-view" class="dept-chart-view">
+          <div class="chart-legend-bar">
+            <div class="legend-inline">
+              <span class="legend-key"><span class="swatch is-savory"></span>Ăn mặn</span>
+              <span class="legend-key"><span class="swatch is-veg"></span>Ăn chay</span>
+              <span class="legend-key"><span class="swatch is-zero"></span>Chưa có đăng ký</span>
+            </div>
+            <span id="dept-view-hint" class="legend-hint">Nhấn vào bộ phận để lọc danh sách nhân sự</span>
+          </div>
           <div id="dept-list" class="dept-list"></div>
-        </article>
+        </div>
 
-        <div class="col-5" style="display: flex; flex-direction: column; gap: 1rem;">
-          <article class="card">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">Cơ cấu Thực đơn (Đặt tiệc)</h2>
-                <p class="card-subtitle">Số liệu ròng sau khi áp dụng bộ lọc trùng lặp</p>
-              </div>
-            </div>
-            <div id="menu-chart-container"></div>
-          </article>
-
-          <article class="card">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">Cơ cấu Thành phần tham dự</h2>
-                <p class="card-subtitle">Nhấn vào từng nhóm để lọc danh sách</p>
-              </div>
-            </div>
-            <div id="role-list" class="role-list"></div>
-          </article>
+        <!-- View B: BTC Full 3-Field Cross-Tab Matrix -->
+        <div id="dept-matrix-view" class="hidden">
+          <div tabindex="0" role="region" aria-label="Ma trận phân bổ Bộ phận, Thành phần và Thực đơn" class="matrix-wrapper">
+            <table class="matrix-table">
+              <thead>
+                <tr>
+                  <th scope="col">Bộ phận</th>
+                  <th scope="col" class="num">Tổng</th>
+                  <th scope="col" class="num">CBNV</th>
+                  <th scope="col" class="num">CTV</th>
+                  <th scope="col" class="num">Thử việc</th>
+                  <th scope="col" class="num">Hưu trí</th>
+                  <th scope="col" class="num">Ăn mặn</th>
+                  <th scope="col" class="num">Ăn chay</th>
+                  <th scope="col" class="num">Bàn ước tính</th>
+                </tr>
+              </thead>
+              <tbody id="dept-matrix-tbody"></tbody>
+              <tfoot id="dept-matrix-tfoot"></tfoot>
+            </table>
+          </div>
         </div>
       </section>
 
-      <!-- ANALYTICS ROW 2: DAILY TREND -->
-      <section class="analytics-grid" aria-label="Tiến độ đăng ký theo ngày">
-        <article class="card col-12">
+      <!-- ==================== TẦNG 2: PHÂN TÍCH THÀNH PHẦN & THỰC ĐƠN ==================== -->
+      <section class="two-col-grid" aria-label="Phân tích chuyên sâu Thành phần và Thực đơn">
+        <!-- Thành phần -->
+        <article class="card">
           <div class="card-head">
             <div>
-              <h2 class="card-title">Tiến độ đăng ký theo ngày</h2>
-              <p id="trend-subtitle" class="card-subtitle">Số lượt đăng ký mới mỗi ngày và tổng lũy kế</p>
+              <h2 class="card-title">Cơ cấu Thành phần tham dự</h2>
+              <p class="card-subtitle">Phân loại đối tượng để chuẩn bị thẻ tên, quà tặng và đối soát danh sách khách mời</p>
             </div>
           </div>
-          <div id="trend-chart-container" class="trend-wrap"></div>
+          <div id="role-breakdown" class="role-breakdown"></div>
+          <div id="role-insights" class="insight-box"></div>
+        </article>
+
+        <!-- Thực đơn & Đặt tiệc -->
+        <article id="catering-section" class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Phân bổ Thực đơn &amp; Đặt tiệc</h2>
+              <p class="card-subtitle">Ước tính số bàn tiệc và vị trí đơn vị có nhân sự đăng ký Ăn chay</p>
+            </div>
+            <div class="stepper" aria-label="Số khách mỗi bàn tiệc">
+              <button id="seats-dec-btn" type="button" class="stepper-btn" aria-label="Giảm số khách mỗi bàn">
+                <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </button>
+              <span id="seats-label" class="stepper-val">10 khách/bàn</span>
+              <button id="seats-inc-btn" type="button" class="stepper-btn" aria-label="Tăng số khách mỗi bàn">
+                <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="catering-summary"></div>
+          <div id="veg-placement-box" class="insight-box"></div>
         </article>
       </section>
 
-      <!-- PERSONNEL DIRECTORY -->
+      <!-- ==================== TẦNG 3: DANH SÁCH NHÂN SỰ ==================== -->
       <section id="directory-section" class="card" aria-labelledby="table-heading">
         <div class="card-head">
           <div>
             <h2 id="table-heading" class="card-title">Danh sách nhân sự đã đăng ký</h2>
-            <p class="card-subtitle">Hỗ trợ tìm kiếm tiếng Việt không dấu, sắp xếp cột và rà soát trùng lặp</p>
+            <p class="card-subtitle">Tra cứu nhanh tiếng Việt không dấu theo Họ tên, Bộ phận, Thành phần và Thực đơn</p>
           </div>
-          <button id="export-filtered-csv-btn" type="button" class="btn btn-sm">Xuất CSV theo bộ lọc</button>
+          <div class="card-head-controls">
+            <div class="segmented" role="tablist" aria-label="Nhóm trạng thái bản ghi">
+              <button id="tab-active" type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-status-tab="active">
+                Hợp lệ <span id="tab-count-active" class="seg-count">0</span>
+              </button>
+              <button id="tab-duplicates" type="button" class="seg-btn" role="tab" aria-selected="false" data-status-tab="duplicates">
+                Cần rà soát <span id="tab-count-dup" class="seg-count">0</span>
+              </button>
+              <button id="tab-all" type="button" class="seg-btn" role="tab" aria-selected="false" data-status-tab="">
+                Tất cả <span id="tab-count-all" class="seg-count">0</span>
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div class="table-controls">
-          <div class="control-field">
+        <div class="filter-bar">
+          <div class="control-field control-search">
             <label for="search-input">Tìm kiếm Họ tên / Bộ phận</label>
-            <input id="search-input" class="input" type="search" placeholder="VD: nguyen van an, ke toan…">
+            <div class="input-icon-wrap">
+              <svg class="input-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input id="search-input" class="input has-leading-icon" type="search" placeholder="VD: nguyen van an, ke toan...">
+            </div>
           </div>
-          <div class="control-field">
-            <label for="filter-division">Khối</label>
-            <select id="filter-division" class="select"></select>
-          </div>
+
           <div class="control-field">
             <label for="filter-dept">Bộ phận</label>
             <select id="filter-dept" class="select"></select>
           </div>
+
           <div class="control-field">
             <label for="filter-role">Thành phần</label>
             <select id="filter-role" class="select"></select>
           </div>
+
           <div class="control-field">
             <label for="filter-menu">Thực đơn</label>
             <select id="filter-menu" class="select">
@@ -245,34 +315,33 @@
               <option value="Ăn chay">Ăn chay</option>
             </select>
           </div>
-          <div class="control-field">
-            <label for="filter-status">Trạng thái</label>
-            <select id="filter-status" class="select">
-              <option value="">Tất cả lượt nộp</option>
-              <option value="active">Chỉ bản hợp lệ (tính tổng)</option>
-              <option value="duplicates">Cần rà soát trùng</option>
-              <option value="superseded">Bản trùng cũ đã loại</option>
-              <option value="excluded">HR đánh dấu hủy/bỏ</option>
-            </select>
-          </div>
         </div>
 
-        <div class="active-filters">
+        <div class="table-meta-bar">
           <span id="filtered-summary">Hiển thị 0 bản ghi</span>
-          <button id="reset-filters-btn" type="button" class="btn btn-sm btn-ghost hidden">✕ Xóa bộ lọc</button>
+          <div class="table-meta-actions">
+            <button id="reset-filters-btn" type="button" class="btn btn-sm btn-ghost hidden">
+              <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              <span>Xóa bộ lọc</span>
+            </button>
+            <button id="export-filtered-csv-btn" type="button" class="btn btn-sm">
+              <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Xuất CSV đang lọc</span>
+            </button>
+          </div>
         </div>
 
         <div tabindex="0" role="region" aria-labelledby="table-heading" class="table-wrapper">
           <table class="personnel-table">
-            <caption id="table-caption">Danh sách nhân sự đăng ký Ngày hội Lữ hành Saigontourist Travel 2027</caption>
+            <caption id="table-caption" class="sr-only">Danh sách nhân sự đăng ký Ngày hội Lữ hành Saigontourist Travel 2027</caption>
             <thead>
               <tr>
-                <th scope="col"><button type="button" class="sort-btn" data-sort="fullName">Họ tên <span class="sort-ind"></span></button></th>
-                <th scope="col"><button type="button" class="sort-btn" data-sort="role">Thành phần <span class="sort-ind"></span></button></th>
-                <th scope="col"><button type="button" class="sort-btn" data-sort="department">Bộ phận <span class="sort-ind"></span></button></th>
-                <th scope="col"><button type="button" class="sort-btn" data-sort="menu">Thực đơn <span class="sort-ind"></span></button></th>
-                <th scope="col"><button type="button" class="sort-btn" data-sort="timestamp">Thời gian nộp <span class="sort-ind"></span></button></th>
-                <th scope="col">Trạng thái</th>
+                <th scope="col"><button type="button" class="sort-btn" data-sort="fullName">Họ tên <span class="sort-ind" aria-hidden="true"></span></button></th>
+                <th scope="col"><button type="button" class="sort-btn" data-sort="role">Thành phần <span class="sort-ind" aria-hidden="true"></span></button></th>
+                <th scope="col"><button type="button" class="sort-btn" data-sort="department">Bộ phận <span class="sort-ind" aria-hidden="true"></span></button></th>
+                <th scope="col"><button type="button" class="sort-btn" data-sort="menu">Thực đơn <span class="sort-ind" aria-hidden="true"></span></button></th>
+                <th scope="col"><button type="button" class="sort-btn" data-sort="timestamp">Thời gian nộp <span class="sort-ind" aria-hidden="true"></span></button></th>
+                <th scope="col">Ghi chú rà soát</th>
               </tr>
             </thead>
             <tbody id="personnel-tbody"></tbody>
@@ -282,50 +351,65 @@
         <div class="table-footer">
           <div id="page-info">Trang 1 / 1</div>
           <div class="pagination">
-            <button id="prev-page-btn" type="button" class="btn btn-sm">← Trước</button>
-            <button id="next-page-btn" type="button" class="btn btn-sm">Sau →</button>
+            <button id="prev-page-btn" type="button" class="btn btn-sm">
+              <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+              <span>Trước</span>
+            </button>
+            <button id="next-page-btn" type="button" class="btn btn-sm">
+              <span>Sau</span>
+              <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
           </div>
         </div>
       </section>
     </main>
+
+    <footer class="app-footer">
+      <span>Saigontourist Travel · Cổng theo dõi nội bộ Ban Tổ Chức NHLH 2027</span>
+      <a id="open-form-link" href="https://docs.google.com/forms/d/1mSncF4gbgye3qZUzjmEuC658jJvw6r6cjonDN-lAX9k/viewform" target="_blank" rel="noopener noreferrer">
+        Mở biểu mẫu đăng ký gốc
+      </a>
+    </footer>
   </div>
 
   <!-- ==================== MODAL: XUẤT BÁO CÁO ==================== -->
   <dialog id="export-dialog" closedby="any" aria-labelledby="export-dialog-title">
     <div class="dialog-head">
-      <h1 id="export-dialog-title">Xuất báo cáo HR &amp; Đặt tiệc</h1>
-      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="export-dialog" aria-label="Đóng">✕</button>
+      <h1 id="export-dialog-title">Xuất báo cáo Ban Tổ Chức</h1>
+      <button type="button" class="icon-close-btn" data-close-dialog="export-dialog" aria-label="Đóng hộp thoại">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
     <div class="dialog-body">
       <div class="export-grid">
         <div class="export-option">
           <div>
             <h2>File Excel tổng hợp (.xls · 3 sheet)</h2>
-            <p>Gồm 3 tab: Danh sách hợp lệ, Tổng hợp 31 bộ phận (có mặn/chay &amp; định mức), Tổng hợp thực đơn &amp; số bàn.</p>
+            <p>Gồm: Danh sách hợp lệ, Ma trận 31 Bộ phận (Thành phần &amp; Thực đơn), và Tổng hợp đặt tiệc.</p>
           </div>
           <button id="do-export-excel-btn" type="button" class="btn btn-primary btn-sm" autofocus>Tải Excel</button>
         </div>
 
         <div class="export-option">
           <div>
-            <h2>Danh sách đang lọc (.csv UTF-8)</h2>
-            <p>Mở trực tiếp bằng Microsoft Excel không bị lỗi font tiếng Việt.</p>
+            <h2>Danh sách theo bộ lọc hiện tại (.csv UTF-8)</h2>
+            <p>Mở trực tiếp bằng Microsoft Excel giữ nguyên dấu tiếng Việt.</p>
           </div>
           <button id="do-export-csv-filtered-btn" type="button" class="btn btn-sm">Tải CSV</button>
         </div>
 
         <div class="export-option">
           <div>
-            <h2>Bảng tổng hợp theo 31 Bộ phận (.csv)</h2>
-            <p>Tổng đăng ký, Ăn mặn, Ăn chay, Định mức và tỷ lệ % hoàn thành từng đơn vị.</p>
+            <h2>Ma trận 31 Bộ phận (.csv UTF-8)</h2>
+            <p>Tổng tham dự, CBNV, CTV, Thử việc, Hưu trí, Ăn mặn, Ăn chay và số bàn ước tính.</p>
           </div>
           <button id="do-export-csv-dept-btn" type="button" class="btn btn-sm">Tải CSV</button>
         </div>
 
         <div class="export-option">
           <div>
-            <h2>In nhanh / Lưu PDF báo cáo</h2>
-            <p>Sử dụng giao diện in gọn gàng cho Ban Tổ Chức.</p>
+            <h2>In nhanh / Lưu PDF</h2>
+            <p>Xuất bản tóm tắt chuẩn bố cục in cho cuộc họp Ban Tổ Chức.</p>
           </div>
           <button id="do-print-btn" type="button" class="btn btn-sm">In / PDF</button>
         </div>
@@ -342,49 +426,23 @@
   <dialog id="zero-dialog" closedby="any" aria-labelledby="zero-dialog-title">
     <div class="dialog-head">
       <h1 id="zero-dialog-title">Đơn vị chưa có lượt đăng ký</h1>
-      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="zero-dialog" aria-label="Đóng">✕</button>
+      <button type="button" class="icon-close-btn" data-close-dialog="zero-dialog" aria-label="Đóng hộp thoại">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
     <div class="dialog-body">
-      <p id="zero-dialog-intro" style="margin-top: 0; font-size: 0.88rem; color: var(--text-muted);"></p>
+      <p id="zero-dialog-intro" class="dialog-lead"></p>
       <ol id="zero-dialog-list" class="zero-list"></ol>
     </div>
     <div class="dialog-foot">
-      <button id="copy-reminder-btn" type="button" class="btn btn-primary" autofocus>📋 Sao chép tin nhắn nhắc Zalo/Email</button>
+      <button id="copy-reminder-btn" type="button" class="btn btn-primary" autofocus>
+        <svg class="icon-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <span>Sao chép nội dung nhắc nhở</span>
+      </button>
       <form method="dialog">
         <button class="btn">Đóng</button>
       </form>
     </div>
-  </dialog>
-
-  <!-- ==================== MODAL: CÀI ĐẶT ==================== -->
-  <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-dialog-title">
-    <div class="dialog-head">
-      <h1 id="settings-dialog-title">Cài đặt kết nối &amp; hiển thị</h1>
-      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="settings-dialog" aria-label="Đóng">✕</button>
-    </div>
-    <form id="settings-form">
-      <div class="dialog-body">
-        <div class="field-group">
-          <label for="settings-api-url">Google Apps Script Web App URL</label>
-          <input id="settings-api-url" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec">
-          <p class="field-hint">Lưu cục bộ trên trình duyệt này. Để dùng chung cho cả phòng HR, hãy dán URL vào <code>config.js</code> trên GitHub.</p>
-        </div>
-
-        <div class="field-group">
-          <label for="settings-seats">Số khách ước tính / bàn tiệc</label>
-          <input id="settings-seats" class="input" type="number" min="4" max="20" step="1" value="10">
-        </div>
-
-        <div class="field-group" style="margin-block-end: 0;">
-          <label for="settings-refresh">Tự động làm mới (phút, đặt 0 để tắt)</label>
-          <input id="settings-refresh" class="input" type="number" min="0" max="60" step="1" value="5">
-        </div>
-      </div>
-      <div class="dialog-foot">
-        <button type="button" class="btn" data-close-dialog="settings-dialog">Hủy</button>
-        <button type="submit" class="btn btn-primary">Lưu cài đặt</button>
-      </div>
-    </form>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
