@@ -369,12 +369,21 @@
       throw new Error('Vui lòng nhập mã PIN HR.');
     }
 
-    const res = await fetch(cleanUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'dashboard', pin: cleanPin }),
-      redirect: 'follow',
-    });
+    let res;
+    try {
+      res = await fetch(cleanUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'dashboard', pin: cleanPin }),
+        redirect: 'follow',
+      });
+    } catch (netErr) {
+      throw new Error(
+        'Không kết nối được tới Google Apps Script (bị chặn CORS/401). ' +
+        'Hãy vào Apps Script → Deploy → Manage deployments → Edit (hình cây bút) → ' +
+        'đặt "Execute as: Me" và "Who has access: Anyone" (KHÔNG chọn "Only myself" hoặc "Anyone with a Google account"), rồi nhấn Deploy.'
+      );
+    }
 
     const text = await res.text();
     let json;
@@ -986,7 +995,7 @@
 
     const formUrl = (state.rawPayload && state.rawPayload.meta && state.rawPayload.meta.formUrl) || CONFIG.FORM_URL;
     const lines = [
-      '[NHẮC ĐĂNG KÝ] Ngày hội Lữ hành Saigontourist 2027 (Hạn: trước 10/12/2026)',
+      '[NHẮC ĐĂNG KÝ] Ngày hội Lữ hành Saigontourist Travel 2027 (Hạn: trước 10/12/2026)',
       'Hiện còn ' + stats.length + ' đơn vị chưa ghi nhận lượt đăng ký:',
     ];
     stats.forEach(function (d, idx) {

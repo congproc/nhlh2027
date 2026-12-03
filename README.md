@@ -1,4 +1,4 @@
-# HR Dashboard — Ngày hội Lữ hành Saigontourist 2027
+# HR Dashboard — Ngày hội Lữ hành Saigontourist Travel 2027
 
 Cổng theo dõi đăng ký nhân sự trực tuyến (lưu trữ miễn phí trên **GitHub Pages**), kết nối dữ liệu thời gian thực từ **Google Form / Google Sheets** qua **Google Apps Script** có bảo vệ bằng **mã PIN HR**.
 
@@ -39,7 +39,7 @@ Cổng theo dõi đăng ký nhân sự trực tuyến (lưu trữ miễn phí tr
 7. Nhấn **Deploy → New deployment**:
    - **Select type**: `Web app`
    - **Execute as**: `Me`
-   - **Who has access**: `Anyone` *(bắt buộc để GitHub Pages gọi được API; dữ liệu vẫn bị khóa bằng mã PIN HR ở phía máy chủ)*
+   - **Who has access**: `Anyone` *(bắt buộc chọn đúng "Anyone" — KHÔNG chọn "Only myself" hay "Anyone with a Google account", nếu không trình duyệt sẽ báo lỗi "Load failed" / 401; dữ liệu vẫn được bảo vệ bằng mã PIN HR ở phía máy chủ)*
 8. Nhấn **Deploy** và sao chép **Web app URL** (dạng `https://script.google.com/macros/s/.../exec`).
 
 ### Bước 2: Gắn API URL vào `config.js`
