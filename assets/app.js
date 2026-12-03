@@ -423,15 +423,11 @@
     const fullTables = [];
     const remaindersByDiv = new Map();
 
-    // 1. Cán bộ hưu trí: nếu >= 4 người -> xếp riêng bàn tri ân Cán bộ hưu trí (ưu tiên đầu sảnh).
-    //    Nếu < 4 người -> giữ ngồi cùng đơn vị đã đăng ký để tránh lẻ bàn, vẫn gắn nhãn Hưu trí.
+    // 1. Cán bộ hưu trí: luôn xếp chung bàn riêng (Bàn Cán bộ hưu trí, ưu tiên đầu sảnh sau Ban Lãnh đạo).
     const retirees = validRecords.filter(function (r) { return r.role === ROLE_KEYS.HUUTRI; });
-    const separateRetirees = retirees.length >= 4;
-    const pool = separateRetirees
-      ? validRecords.filter(function (r) { return r.role !== ROLE_KEYS.HUUTRI; })
-      : validRecords.slice();
+    const pool = validRecords.filter(function (r) { return r.role !== ROLE_KEYS.HUUTRI; });
 
-    if (separateRetirees) {
+    if (retirees.length > 0) {
       const annotatedRetirees = annotateProximityClusters(retirees, 'huutri');
       for (let i = 0; i < annotatedRetirees.length; i += capacity) {
         const chunk = annotatedRetirees.slice(i, i + capacity);
@@ -442,7 +438,7 @@
           primaryDept: 'Cán bộ hưu trí Công ty',
           cohortTag: 'Hưu trí',
           deptPart: Math.floor(i / capacity) + 1,
-          isMixed: false,
+          isMixed: true,
           members: chunk,
         });
       }
@@ -757,13 +753,6 @@
       btn.setAttribute('aria-selected', String(active));
       panel.classList.toggle('hidden', !active);
     });
-    const tabsEl = document.querySelector('.primary-tabs');
-    if (tabsEl && typeof tabsEl.getBoundingClientRect === 'function') {
-      const top = tabsEl.getBoundingClientRect().top;
-      if (top < 0 && typeof window.scrollTo === 'function') {
-        window.scrollTo({ top: Math.max(0, window.scrollY + top - 8), behavior: 'smooth' });
-      }
-    }
   }
 
   function populateFilterDropdowns() {

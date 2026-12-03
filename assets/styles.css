@@ -53,14 +53,12 @@ html {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
-  scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
   min-block-size: 100dvh;
   background: var(--bg);
-  overflow-x: clip;
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   padding-block-end: env(safe-area-inset-bottom);
 }
@@ -632,20 +630,13 @@ button,
   }
 }
 
-/* ==================== PRIMARY 3-TAB NAVIGATION (STICKY ON SCROLL) ==================== */
+/* ==================== PRIMARY 3-TAB NAVIGATION ==================== */
 .primary-tabs {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 20;
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  background: rgba(245, 244, 241, 0.9);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border-strong);
   margin-block-end: 1.15rem;
-  padding-block-start: 0.15rem;
 }
 
 .primary-tab {
@@ -1198,8 +1189,10 @@ button,
     background: var(--surface);
   }
   .personnel-table tbody th {
-    position: sticky; inset-block-start: 0; z-index: 2;
-    background: var(--surface-subtle); border-bottom: 1px solid var(--border); white-space: normal;
+    position: static;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--border);
+    white-space: normal;
   }
   .personnel-table tbody td {
     display: flex; justify-content: space-between; align-items: baseline;
@@ -1299,8 +1292,6 @@ button,
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 340px;
 }
 
 .seat-card.has-veg { border-color: var(--veg-border); }
@@ -1570,6 +1561,13 @@ button,
 
   .table-wrapper {
     max-block-size: none;
+    overflow: visible;
+    border: none;
+    background: transparent;
+  }
+
+  .personnel-table tbody {
+    padding: 0;
   }
 
   .toast {
