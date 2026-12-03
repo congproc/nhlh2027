@@ -1387,7 +1387,7 @@
     if (!stats.length) return;
     const formUrl = (state.rawPayload && state.rawPayload.meta && state.rawPayload.meta.formUrl) || CONFIG.FORM_URL;
     const lines = [
-      '[NHẮC ĐĂNG KÝ] Ngày hội Lữ hành Saigontourist Travel 2027 (Hạn: trước 10/12/2026)',
+      '[NHẮC ĐĂNG KÝ] Ngày hội Lữ hành Saigontourist (Hạn: trước 10/12/2026)',
       'Hiện còn ' + stats.length + ' đơn vị chưa ghi nhận lượt đăng ký:',
     ];
     stats.forEach(function (d, idx) { lines.push((idx + 1) + '. ' + d.department); });

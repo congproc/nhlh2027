@@ -1,5 +1,5 @@
 /**
- * HR Dashboard JSON API cho Ngày hội Lữ hành Saigontourist Travel 2027.
+ * HR Dashboard JSON API cho Ngày hội Lữ hành Saigontourist.
  *
  * CÁCH TRIỂN KHAI (5 phút):
  * 1. Mở Google Sheet kết quả của Form ("Đăng ký NHLH 2027 (Kết quả)").
@@ -210,7 +210,7 @@ function buildDashboardPayload_() {
     ok: true,
     generatedAt: new Date().toISOString(),
     meta: {
-      eventTitle: 'Ngày hội Lữ hành Saigontourist Travel 2027',
+      eventTitle: 'Ngày hội Lữ hành Saigontourist',
       spreadsheetName: ss.getName(),
       responseSheetName: responseSheet.getName(),
       formUrl: FORM_VIEW_URL,

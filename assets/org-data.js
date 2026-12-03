@@ -243,7 +243,7 @@ window.NHLH27_ORG = (function () {
       demo: true,
       generatedAt: new Date().toISOString(),
       meta: {
-        eventTitle: 'Ngày hội Lữ hành Saigontourist Travel 2027',
+        eventTitle: 'Ngày hội Lữ hành Saigontourist',
         spreadsheetName: 'Dữ liệu mẫu (Demo Mode)',
         responseSheetName: 'Form Responses 1',
         formUrl: (window.NHLH27_CONFIG && window.NHLH27_CONFIG.FORM_URL) || '',

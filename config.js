@@ -1,5 +1,5 @@
 /**
- * Cấu hình HR Dashboard - Ngày hội Lữ hành Saigontourist Travel 2027.
+ * Cấu hình HR Dashboard - Ngày hội Lữ hành Saigontourist.
  * Sau khi deploy Apps Script Web App (apps-script/dashboardApi.gs),
  * dán URL Web App vào API_URL bên dưới rồi commit lên GitHub.
  */
@@ -11,7 +11,7 @@ window.NHLH27_CONFIG = {
   FORM_URL: 'https://docs.google.com/forms/d/1mSncF4gbgye3qZUzjmEuC658jJvw6r6cjonDN-lAX9k/viewform',
 
   // Thông tin sự kiện (khớp với Google Form)
-  EVENT_TITLE: 'Ngày hội Lữ hành Saigontourist Travel 2027',
+  EVENT_TITLE: 'Ngày hội Lữ hành Saigontourist',
   EVENT_SUBTITLE: 'Chào đón Xuân Đinh Mùi 2027',
   EVENT_DATE_TEXT: 'Thứ Sáu, 29/01/2027 (17g30 – 21g30)',
   EVENT_VENUE: 'Khu Du lịch Văn Thánh, TP. Hồ Chí Minh',

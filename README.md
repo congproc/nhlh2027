@@ -1,4 +1,4 @@
-# HR Dashboard — Ngày hội Lữ hành Saigontourist Travel 2027
+# HR Dashboard — Ngày hội Lữ hành Saigontourist
 
 Cổng theo dõi đăng ký nhân sự trực tuyến (lưu trữ miễn phí trên **GitHub Pages**), kết nối dữ liệu thời gian thực từ **Google Form / Google Sheets** qua **Google Apps Script** có bảo vệ bằng **mã PIN HR**.
 
