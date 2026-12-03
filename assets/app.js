@@ -30,6 +30,11 @@
     refreshMinutes: Number(CONFIG.AUTO_REFRESH_MINUTES) || 5,
     rawPayload: null,
     enrichedRecords: [],
+    derived: {
+      valid: [],
+      deptStats: [],
+      seatingPlan: [],
+    },
     activeTab: 'overview',      // 'overview' | 'directory' | 'seating'
     deptMode: 'divisions',      // 'divisions' | 'top10' | 'all'
     drillDivision: null,        // divisionId when drilling into 1 Khối
@@ -166,6 +171,24 @@
     return days >= 1
       ? 'Còn ' + days + ' ngày ' + hours + ' giờ · Hạn 10/12/2026'
       : 'Còn ' + hours + ' giờ · Hạn 10/12/2026';
+  }
+
+  function debounce(fn, delayMs) {
+    let timer = null;
+    return function () {
+      const ctx = this;
+      const args = arguments;
+      clearTimeout(timer);
+      timer = setTimeout(function () { fn.apply(ctx, args); }, delayMs);
+    };
+  }
+
+  function recomputeDerived() {
+    const valid = getValidRecords();
+    const deptStats = getDepartmentStats(valid);
+    const seatingPlan = buildSeatingPlan(valid, state.seatsPerTable);
+    state.derived = { valid: valid, deptStats: deptStats, seatingPlan: seatingPlan };
+    return state.derived;
   }
 
   // ==================== DIALOG LIGHT-DISMISS FALLBACK ====================
@@ -695,6 +718,7 @@
   function applyPayload(payload) {
     state.rawPayload = payload;
     state.enrichedRecords = enrichRecords(payload.records || []);
+    recomputeDerived();
     state.page = 1;
 
     $('auth-screen').classList.add('hidden');
@@ -710,6 +734,7 @@
     state.pin = '';
     state.rawPayload = null;
     state.enrichedRecords = [];
+    state.derived = { valid: [], deptStats: [], seatingPlan: [] };
     sessionStorage.removeItem(STORAGE_KEYS.PIN_SESSION);
     sessionStorage.removeItem(STORAGE_KEYS.MODE_SESSION);
     localStorage.removeItem(STORAGE_KEYS.PIN_PERSIST);
@@ -732,6 +757,13 @@
       btn.setAttribute('aria-selected', String(active));
       panel.classList.toggle('hidden', !active);
     });
+    const tabsEl = document.querySelector('.primary-tabs');
+    if (tabsEl && typeof tabsEl.getBoundingClientRect === 'function') {
+      const top = tabsEl.getBoundingClientRect().top;
+      if (top < 0 && typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: Math.max(0, window.scrollY + top - 8), behavior: 'smooth' });
+      }
+    }
   }
 
   function populateFilterDropdowns() {
@@ -789,18 +821,15 @@
 
   // ==================== RENDER PIPELINE ====================
   function renderAll() {
-    const valid = getValidRecords();
-    const deptStats = getDepartmentStats(valid);
-    const seatingPlan = buildSeatingPlan(valid, state.seatsPerTable);
-
+    const d = state.derived;
     renderHeader();
-    renderSummaryStrip(valid, deptStats, seatingPlan);
-    renderPlot1Departments(valid, deptStats);
-    renderPlot2Roles(valid);
-    renderPlot3Menu(valid, deptStats);
+    renderSummaryStrip(d.valid, d.deptStats, d.seatingPlan);
+    renderPlot1Departments(d.valid, d.deptStats);
+    renderPlot2Roles(d.valid);
+    renderPlot3Menu(d.valid, d.deptStats);
     renderStatusTabs();
     renderTable();
-    renderSeatingPlan(seatingPlan);
+    renderSeatingPlan(d.seatingPlan);
   }
 
   function renderHeader() {
@@ -900,8 +929,7 @@
       container.querySelectorAll('[data-drill-div]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           state.drillDivision = btn.getAttribute('data-drill-div');
-          const v = getValidRecords();
-          renderPlot1Departments(v, getDepartmentStats(v));
+          renderPlot1Departments(state.derived.valid, state.derived.deptStats);
         });
       });
       return;
@@ -1249,7 +1277,7 @@
     if (vegBtn) {
       vegBtn.addEventListener('click', function () {
         state.seatingFilters.vegOnly = !state.seatingFilters.vegOnly;
-        renderSeatingPlan(buildSeatingPlan(getValidRecords(), state.seatsPerTable));
+        renderSeatingPlan(state.derived.seatingPlan);
       });
     }
 
@@ -1306,7 +1334,7 @@
 
   // ==================== ZERO-REGISTRATION MODAL ====================
   function openZeroDialog() {
-    const stats = getDepartmentStats(getValidRecords()).filter(function (d) { return d.isOfficial && d.total === 0; });
+    const stats = state.derived.deptStats.filter(function (d) { return d.isOfficial && d.total === 0; });
     const intro = $('zero-dialog-intro');
     const list = $('zero-dialog-list');
     const copyBtn = $('copy-reminder-btn');
@@ -1326,7 +1354,7 @@
   }
 
   async function copyZeroReminderText() {
-    const stats = getDepartmentStats(getValidRecords()).filter(function (d) { return d.isOfficial && d.total === 0; });
+    const stats = state.derived.deptStats.filter(function (d) { return d.isOfficial && d.total === 0; });
     if (!stats.length) return;
     const formUrl = (state.rawPayload && state.rawPayload.meta && state.rawPayload.meta.formUrl) || CONFIG.FORM_URL;
     const lines = [
@@ -1377,7 +1405,7 @@
   }
 
   function exportSeatingCsv() {
-    const tables = buildSeatingPlan(getValidRecords(), state.seatsPerTable);
+    const tables = state.derived.seatingPlan;
     const header = ['Số bàn', 'Khu vực / Khối', 'Ghế', 'Họ tên', 'Thành phần', 'Bộ phận', 'Thực đơn', 'Thời gian nộp', 'Nhóm nộp sát giờ'];
     const lines = [header.map(escapeCsv).join(',')];
     tables.forEach(function (t) {
@@ -1407,9 +1435,9 @@
   }
 
   function exportMultiSheetExcel() {
-    const valid = getValidRecords();
-    const deptStats = getDepartmentStats(valid);
-    const tables = buildSeatingPlan(valid, state.seatsPerTable);
+    const valid = state.derived.valid;
+    const deptStats = state.derived.deptStats;
+    const tables = state.derived.seatingPlan;
     const savory = valid.filter(function (r) { return r.menu === 'Ăn mặn'; }).length;
     const veg = valid.filter(function (r) { return r.menu === 'Ăn chay'; }).length;
 
@@ -1522,14 +1550,12 @@
       btn.addEventListener('click', function () {
         state.deptMode = btn.getAttribute('data-dept-mode');
         state.drillDivision = null;
-        const v = getValidRecords();
-        renderPlot1Departments(v, getDepartmentStats(v));
+        renderPlot1Departments(state.derived.valid, state.derived.deptStats);
       });
     });
     $('dept-drill-back').addEventListener('click', function () {
       state.drillDivision = null;
-      const v = getValidRecords();
-      renderPlot1Departments(v, getDepartmentStats(v));
+      renderPlot1Departments(state.derived.valid, state.derived.deptStats);
     });
 
     // Exports
@@ -1551,7 +1577,12 @@
       });
     });
 
-    $('search-input').addEventListener('input', function (e) { state.filters.search = e.target.value; state.page = 1; renderTable(); });
+    const debouncedTableSearch = debounce(function (val) {
+      state.filters.search = val;
+      state.page = 1;
+      renderTable();
+    }, 90);
+    $('search-input').addEventListener('input', function (e) { debouncedTableSearch(e.target.value); });
     $('filter-dept').addEventListener('change', function (e) { state.filters.department = e.target.value; state.page = 1; renderTable(); });
     $('filter-role').addEventListener('change', function (e) { state.filters.role = e.target.value; state.page = 1; renderTable(); });
     $('filter-menu').addEventListener('change', function (e) { state.filters.menu = e.target.value; state.page = 1; renderTable(); });
@@ -1578,22 +1609,24 @@
     $('prev-page-btn').addEventListener('click', function () { if (state.page > 1) { state.page -= 1; renderTable(); } });
     $('next-page-btn').addEventListener('click', function () { state.page += 1; renderTable(); });
 
-    // Seating controls
-    $('seating-search').addEventListener('input', function (e) {
-      state.seatingFilters.search = e.target.value;
-      renderSeatingPlan(buildSeatingPlan(getValidRecords(), state.seatsPerTable));
-    });
+    // Seating controls (uses cached seatingPlan for instant 60fps filtering)
+    const debouncedSeatingSearch = debounce(function (val) {
+      state.seatingFilters.search = val;
+      renderSeatingPlan(state.derived.seatingPlan);
+    }, 90);
+    $('seating-search').addEventListener('input', function (e) { debouncedSeatingSearch(e.target.value); });
     $('seating-division').addEventListener('change', function (e) {
       state.seatingFilters.division = e.target.value;
-      renderSeatingPlan(buildSeatingPlan(getValidRecords(), state.seatsPerTable));
+      renderSeatingPlan(state.derived.seatingPlan);
     });
     $('seating-role').addEventListener('change', function (e) {
       state.seatingFilters.role = e.target.value;
-      renderSeatingPlan(buildSeatingPlan(getValidRecords(), state.seatsPerTable));
+      renderSeatingPlan(state.derived.seatingPlan);
     });
     $('seating-size').addEventListener('change', function (e) {
       state.seatsPerTable = Number(e.target.value) || 10;
       localStorage.setItem(STORAGE_KEYS.SEATS, String(state.seatsPerTable));
+      recomputeDerived();
       renderAll();
     });
   }
