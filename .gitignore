@@ -1,0 +1,8 @@
+# Internal reference files kept local only
+ref/
+createForm.gs
+
+# Build & OS artifacts
+_site/
+.DS_Store
+Thumbs.db

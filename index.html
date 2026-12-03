@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HR Dashboard · Ngày hội Lữ hành Saigontourist 2027</title>
+  <meta name="description" content="Cổng theo dõi đăng ký nhân sự Ngày hội Lữ hành Saigontourist 2027 dành cho Phòng Nhân sự - Hành chánh.">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <!-- ==================== MÀN HÌNH XÁC THỰC MÃ PIN HR ==================== -->
+  <section id="auth-screen" class="auth-screen" aria-labelledby="auth-title">
+    <div class="auth-card">
+      <div class="auth-banner">
+        <div class="auth-badge">SAIGONTOURIST · CỔNG HR</div>
+        <h1 id="auth-title">Ngày hội Lữ hành 2027</h1>
+        <p>Chào đón Xuân Đinh Mùi 2027 · Theo dõi đăng ký nhân sự &amp; đặt tiệc</p>
+      </div>
+
+      <div class="auth-body">
+        <div id="auth-error" class="auth-error hidden" role="alert"></div>
+
+        <form id="auth-form" novalidate>
+          <div class="field-group">
+            <label for="pin-input">Mã PIN truy cập HR</label>
+            <input
+              id="pin-input"
+              class="input"
+              type="password"
+              inputmode="text"
+              autocomplete="current-password"
+              placeholder="Nhập mã PIN nội bộ HR..."
+              required
+              autofocus
+            >
+            <p class="field-hint">Mã PIN được kiểm tra trực tiếp trên Google Apps Script để bảo vệ danh sách nhân sự.</p>
+          </div>
+
+          <details id="auth-api-details" class="auth-config-details">
+            <summary>Cấu hình Google Apps Script API URL</summary>
+            <div class="field-group" style="margin-block-end: 0;">
+              <label for="auth-api-url">Web App URL (…/exec)</label>
+              <input
+                id="auth-api-url"
+                class="input"
+                type="url"
+                placeholder="https://script.google.com/macros/s/.../exec"
+              >
+              <p class="field-hint">Tự động lưu trên trình duyệt này, hoặc đặt cố định trong file <code>config.js</code>.</p>
+            </div>
+          </details>
+
+          <div class="auth-actions">
+            <button id="auth-submit-btn" type="submit" class="btn btn-primary">
+              Đăng nhập &amp; tải dữ liệu trực tiếp
+            </button>
+          </div>
+        </form>
+
+        <div class="auth-divider">hoặc kiểm thử nhanh</div>
+
+        <div class="auth-actions">
+          <button id="enter-demo-btn" type="button" class="btn btn-soft">
+            Xem thử Dashboard với dữ liệu mẫu (Demo)
+          </button>
+        </div>
+
+        <div class="auth-meta-footer">
+          <span id="auth-countdown">Hạn đăng ký: trước 10/12/2026</span>
+          <a id="auth-form-link" href="https://docs.google.com/forms/d/1mSncF4gbgye3qZUzjmEuC658jJvw6r6cjonDN-lAX9k/viewform" target="_blank" rel="noopener noreferrer">
+            Mở Google Form ↗
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== GIAO DIỆN DASHBOARD CHÍNH ==================== -->
+  <div id="dashboard-screen" class="app-shell hidden">
+    <div id="demo-ribbon" class="demo-ribbon hidden" role="status">
+      <div>
+        <strong>Chế độ dữ liệu mẫu (Demo):</strong> Bạn đang xem 115 lượt đăng ký mô phỏng (bao gồm 3 lượt trùng &amp; 3 bộ phận chưa đăng ký).
+      </div>
+      <button id="demo-switch-live-btn" type="button" class="btn btn-sm">Kết nối dữ liệu thật</button>
+    </div>
+
+    <header class="topbar">
+      <div class="topbar-title-wrap">
+        <div class="topbar-kicker">
+          <span id="source-pill" class="pill pill-live"><span class="dot"></span> Dữ liệu trực tiếp</span>
+          <span id="deadline-pill" class="pill pill-gold">Đang tính thời hạn…</span>
+        </div>
+        <h1 id="event-title">Ngày hội Lữ hành Saigontourist 2027</h1>
+        <p class="topbar-meta">
+          <span id="event-date-text">Thứ Sáu, 29/01/2027 (17g30 – 21g30)</span>
+          <span id="event-venue-text">Khu Du lịch Văn Thánh, TP. Hồ Chí Minh</span>
+        </p>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="refresh-btn" type="button" class="btn btn-highlight">↻ Làm mới</button>
+        <button id="open-export-btn" type="button" class="btn">⬇ Xuất báo cáo</button>
+        <a id="open-form-link" class="btn" href="https://docs.google.com/forms/d/1mSncF4gbgye3qZUzjmEuC658jJvw6r6cjonDN-lAX9k/viewform" target="_blank" rel="noopener noreferrer">
+          Mở Form ↗
+        </a>
+        <button id="open-settings-btn" type="button" class="btn">⚙ Cài đặt</button>
+        <button id="lock-btn" type="button" class="btn">🔒 Khóa</button>
+      </div>
+    </header>
+
+    <div class="status-bar">
+      <div>
+        Cập nhật lúc: <strong id="last-sync-text">—</strong>
+        <span id="sheet-source-text"></span>
+      </div>
+      <label class="toggle-label">
+        <input id="dedupe-toggle" type="checkbox" checked>
+        Tự động loại bản trùng cũ (giữ lần nộp mới nhất của cùng nhân sự)
+      </label>
+    </div>
+
+    <main>
+      <!-- KPI CARDS -->
+      <section class="kpi-grid" aria-label="Chỉ số tổng quan">
+        <article class="kpi-card" style="--accent: var(--crimson);">
+          <div class="kpi-label"><span>Tổng đăng ký hợp lệ</span></div>
+          <div id="kpi-total" class="kpi-value">0</div>
+          <div id="kpi-total-sub" class="kpi-sub">0 lượt nộp gốc</div>
+        </article>
+
+        <article id="kpi-savory-card" class="kpi-card is-clickable" style="--accent: #b42318;" tabindex="0" role="button" aria-label="Lọc danh sách Ăn mặn">
+          <div class="kpi-label"><span>Thực đơn: Ăn mặn</span></div>
+          <div id="kpi-savory" class="kpi-value">0</div>
+          <div id="kpi-savory-sub" class="kpi-sub">0% tổng hợp lệ</div>
+        </article>
+
+        <article id="kpi-veg-card" class="kpi-card is-clickable" style="--accent: var(--veg);" tabindex="0" role="button" aria-label="Lọc danh sách Ăn chay">
+          <div class="kpi-label"><span>Thực đơn: Ăn chay</span></div>
+          <div id="kpi-veg" class="kpi-value">0</div>
+          <div id="kpi-veg-sub" class="kpi-sub">0% tổng hợp lệ</div>
+        </article>
+
+        <article id="kpi-coverage-card" class="kpi-card is-clickable" style="--accent: var(--info);" tabindex="0" role="button" aria-label="Xem danh sách bộ phận chưa đăng ký">
+          <div class="kpi-label"><span>Độ phủ đơn vị</span></div>
+          <div id="kpi-coverage" class="kpi-value">0 / 31</div>
+          <div id="kpi-coverage-sub" class="kpi-sub">Nhấn để xem đơn vị chưa đăng ký</div>
+        </article>
+
+        <article id="kpi-dup-card" class="kpi-card is-clickable" style="--accent: var(--warn);" tabindex="0" role="button" aria-label="Lọc các bản ghi nghi trùng lặp">
+          <div class="kpi-label"><span>Cần rà soát trùng</span></div>
+          <div id="kpi-dup" class="kpi-value">0</div>
+          <div id="kpi-dup-sub" class="kpi-sub">Trùng họ tên / bộ phận</div>
+        </article>
+      </section>
+
+      <!-- ANALYTICS ROW 1 -->
+      <section class="analytics-grid" aria-label="Phân tích theo đơn vị và thực đơn">
+        <article class="card col-7">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Phân bổ theo Khối &amp; 31 Bộ phận</h2>
+              <p class="card-subtitle">Nhấn vào bất kỳ bộ phận nào để lọc danh sách nhân sự bên dưới. Ô màu vàng là đơn vị chưa có đăng ký.</p>
+            </div>
+            <button id="open-zero-btn" type="button" class="btn btn-sm btn-soft">
+              Nhắc đơn vị chưa ĐK (<span id="zero-count-badge">0</span>)
+            </button>
+          </div>
+
+          <div id="division-chips" class="chip-row" role="group" aria-label="Lọc theo Khối"></div>
+          <div id="dept-list" class="dept-list"></div>
+        </article>
+
+        <div class="col-5" style="display: flex; flex-direction: column; gap: 1rem;">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Cơ cấu Thực đơn (Đặt tiệc)</h2>
+                <p class="card-subtitle">Số liệu ròng sau khi áp dụng bộ lọc trùng lặp</p>
+              </div>
+            </div>
+            <div id="menu-chart-container"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">Cơ cấu Thành phần tham dự</h2>
+                <p class="card-subtitle">Nhấn vào từng nhóm để lọc danh sách</p>
+              </div>
+            </div>
+            <div id="role-list" class="role-list"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ANALYTICS ROW 2: DAILY TREND -->
+      <section class="analytics-grid" aria-label="Tiến độ đăng ký theo ngày">
+        <article class="card col-12">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Tiến độ đăng ký theo ngày</h2>
+              <p id="trend-subtitle" class="card-subtitle">Số lượt đăng ký mới mỗi ngày và tổng lũy kế</p>
+            </div>
+          </div>
+          <div id="trend-chart-container" class="trend-wrap"></div>
+        </article>
+      </section>
+
+      <!-- PERSONNEL DIRECTORY -->
+      <section id="directory-section" class="card" aria-labelledby="table-heading">
+        <div class="card-head">
+          <div>
+            <h2 id="table-heading" class="card-title">Danh sách nhân sự đã đăng ký</h2>
+            <p class="card-subtitle">Hỗ trợ tìm kiếm tiếng Việt không dấu, sắp xếp cột và rà soát trùng lặp</p>
+          </div>
+          <button id="export-filtered-csv-btn" type="button" class="btn btn-sm">Xuất CSV theo bộ lọc</button>
+        </div>
+
+        <div class="table-controls">
+          <div class="control-field">
+            <label for="search-input">Tìm kiếm Họ tên / Bộ phận</label>
+            <input id="search-input" class="input" type="search" placeholder="VD: nguyen van an, ke toan…">
+          </div>
+          <div class="control-field">
+            <label for="filter-division">Khối</label>
+            <select id="filter-division" class="select"></select>
+          </div>
+          <div class="control-field">
+            <label for="filter-dept">Bộ phận</label>
+            <select id="filter-dept" class="select"></select>
+          </div>
+          <div class="control-field">
+            <label for="filter-role">Thành phần</label>
+            <select id="filter-role" class="select"></select>
+          </div>
+          <div class="control-field">
+            <label for="filter-menu">Thực đơn</label>
+            <select id="filter-menu" class="select">
+              <option value="">Tất cả thực đơn</option>
+              <option value="Ăn mặn">Ăn mặn</option>
+              <option value="Ăn chay">Ăn chay</option>
+            </select>
+          </div>
+          <div class="control-field">
+            <label for="filter-status">Trạng thái</label>
+            <select id="filter-status" class="select">
+              <option value="">Tất cả lượt nộp</option>
+              <option value="active">Chỉ bản hợp lệ (tính tổng)</option>
+              <option value="duplicates">Cần rà soát trùng</option>
+              <option value="superseded">Bản trùng cũ đã loại</option>
+              <option value="excluded">HR đánh dấu hủy/bỏ</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="active-filters">
+          <span id="filtered-summary">Hiển thị 0 bản ghi</span>
+          <button id="reset-filters-btn" type="button" class="btn btn-sm btn-ghost hidden">✕ Xóa bộ lọc</button>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="table-heading" class="table-wrapper">
+          <table class="personnel-table">
+            <caption id="table-caption">Danh sách nhân sự đăng ký Ngày hội Lữ hành Saigontourist 2027</caption>
+            <thead>
+              <tr>
+                <th scope="col"><button type="button" class="sort-btn" data-sort="fullName">Họ tên <span class="sort-ind"></span></button></th>
+                <th scope="col"><button type="button" class="sort-btn" data-sort="role">Thành phần <span class="sort-ind"></span></button></th>
+                <th scope="col"><button type="button" class="sort-btn" data-sort="department">Bộ phận <span class="sort-ind"></span></button></th>
+                <th scope="col"><button type="button" class="sort-btn" data-sort="menu">Thực đơn <span class="sort-ind"></span></button></th>
+                <th scope="col"><button type="button" class="sort-btn" data-sort="timestamp">Thời gian nộp <span class="sort-ind"></span></button></th>
+                <th scope="col">Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="personnel-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="table-footer">
+          <div id="page-info">Trang 1 / 1</div>
+          <div class="pagination">
+            <button id="prev-page-btn" type="button" class="btn btn-sm">← Trước</button>
+            <button id="next-page-btn" type="button" class="btn btn-sm">Sau →</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== MODAL: XUẤT BÁO CÁO ==================== -->
+  <dialog id="export-dialog" closedby="any" aria-labelledby="export-dialog-title">
+    <div class="dialog-head">
+      <h1 id="export-dialog-title">Xuất báo cáo HR &amp; Đặt tiệc</h1>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="export-dialog" aria-label="Đóng">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div class="export-grid">
+        <div class="export-option">
+          <div>
+            <h2>File Excel tổng hợp (.xls · 3 sheet)</h2>
+            <p>Gồm 3 tab: Danh sách hợp lệ, Tổng hợp 31 bộ phận (có mặn/chay &amp; định mức), Tổng hợp thực đơn &amp; số bàn.</p>
+          </div>
+          <button id="do-export-excel-btn" type="button" class="btn btn-primary btn-sm" autofocus>Tải Excel</button>
+        </div>
+
+        <div class="export-option">
+          <div>
+            <h2>Danh sách đang lọc (.csv UTF-8)</h2>
+            <p>Mở trực tiếp bằng Microsoft Excel không bị lỗi font tiếng Việt.</p>
+          </div>
+          <button id="do-export-csv-filtered-btn" type="button" class="btn btn-sm">Tải CSV</button>
+        </div>
+
+        <div class="export-option">
+          <div>
+            <h2>Bảng tổng hợp theo 31 Bộ phận (.csv)</h2>
+            <p>Tổng đăng ký, Ăn mặn, Ăn chay, Định mức và tỷ lệ % hoàn thành từng đơn vị.</p>
+          </div>
+          <button id="do-export-csv-dept-btn" type="button" class="btn btn-sm">Tải CSV</button>
+        </div>
+
+        <div class="export-option">
+          <div>
+            <h2>In nhanh / Lưu PDF báo cáo</h2>
+            <p>Sử dụng giao diện in gọn gàng cho Ban Tổ Chức.</p>
+          </div>
+          <button id="do-print-btn" type="button" class="btn btn-sm">In / PDF</button>
+        </div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <form method="dialog">
+        <button class="btn">Đóng</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- ==================== MODAL: ĐƠN VỊ CHƯA ĐĂNG KÝ ==================== -->
+  <dialog id="zero-dialog" closedby="any" aria-labelledby="zero-dialog-title">
+    <div class="dialog-head">
+      <h1 id="zero-dialog-title">Đơn vị chưa có lượt đăng ký</h1>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="zero-dialog" aria-label="Đóng">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p id="zero-dialog-intro" style="margin-top: 0; font-size: 0.88rem; color: var(--text-muted);"></p>
+      <ol id="zero-dialog-list" class="zero-list"></ol>
+    </div>
+    <div class="dialog-foot">
+      <button id="copy-reminder-btn" type="button" class="btn btn-primary" autofocus>📋 Sao chép tin nhắn nhắc Zalo/Email</button>
+      <form method="dialog">
+        <button class="btn">Đóng</button>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- ==================== MODAL: CÀI ĐẶT ==================== -->
+  <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-dialog-title">
+    <div class="dialog-head">
+      <h1 id="settings-dialog-title">Cài đặt kết nối &amp; hiển thị</h1>
+      <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="settings-dialog" aria-label="Đóng">✕</button>
+    </div>
+    <form id="settings-form">
+      <div class="dialog-body">
+        <div class="field-group">
+          <label for="settings-api-url">Google Apps Script Web App URL</label>
+          <input id="settings-api-url" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+          <p class="field-hint">Lưu cục bộ trên trình duyệt này. Để dùng chung cho cả phòng HR, hãy dán URL vào <code>config.js</code> trên GitHub.</p>
+        </div>
+
+        <div class="field-group">
+          <label for="settings-seats">Số khách ước tính / bàn tiệc</label>
+          <input id="settings-seats" class="input" type="number" min="4" max="20" step="1" value="10">
+        </div>
+
+        <div class="field-group" style="margin-block-end: 0;">
+          <label for="settings-refresh">Tự động làm mới (phút, đặt 0 để tắt)</label>
+          <input id="settings-refresh" class="input" type="number" min="0" max="60" step="1" value="5">
+        </div>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn" data-close-dialog="settings-dialog">Hủy</button>
+        <button type="submit" class="btn btn-primary">Lưu cài đặt</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="config.js" defer></script>
+  <script src="assets/org-data.js" defer></script>
+  <script src="assets/app.js" defer></script>
+</body>
+</html>
