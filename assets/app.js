@@ -6,6 +6,7 @@
 
   const STORAGE_KEYS = {
     API_URL: 'nhlh27_api_url',
+    SEATS: 'nhlh27_seats_per_table',
     PIN_SESSION: 'nhlh27_hr_pin',
     MODE_SESSION: 'nhlh27_mode',
   };
@@ -17,23 +18,32 @@
     HUUTRI: 'Cán bộ hưu trí Công ty',
   };
 
-  const SEATS_PER_TABLE = Number(CONFIG.SEATS_PER_TABLE) || 10;
+  const CROSS_DEPT_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 giờ
+  const PROXIMITY_CLUSTER_MS = 3 * 60 * 1000;       // 3 phút
   const PAGE_SIZE = 30;
 
   const state = {
     mode: null,
     pin: '',
     apiUrl: '',
+    seatsPerTable: Number(CONFIG.SEATS_PER_TABLE) || 10,
     refreshMinutes: Number(CONFIG.AUTO_REFRESH_MINUTES) || 5,
     rawPayload: null,
     enrichedRecords: [],
-    activeDivision: 'ALL',
+    activeTab: 'overview',      // 'overview' | 'directory' | 'seating'
+    deptMode: 'divisions',      // 'divisions' | 'top10' | 'all'
+    drillDivision: null,        // divisionId when drilling into 1 Khối
     filters: {
       search: '',
       department: '',
       role: '',
       menu: '',
       status: 'active',
+    },
+    seatingFilters: {
+      search: '',
+      division: '',
+      vegOnly: false,
     },
     sort: {
       key: 'timestamp',
@@ -47,6 +57,21 @@
   const $ = function (id) { return document.getElementById(id); };
 
   // ==================== HELPERS ====================
+  function toVietnameseTitleCase(str) {
+    const clean = String(str || '').trim().replace(/\s+/g, ' ');
+    if (!clean) return '';
+    return clean
+      .toLocaleLowerCase('vi-VN')
+      .split(' ')
+      .map(function (word) {
+        if (!word) return '';
+        return word.replace(/(^|[-/(])(\p{L})/gu, function (m, prefix, letter) {
+          return prefix + letter.toLocaleUpperCase('vi-VN');
+        });
+      })
+      .join(' ');
+  }
+
   function normalizeVi(str) {
     return String(str || '')
       .trim()
@@ -94,6 +119,25 @@
       minute: '2-digit',
       hour12: false,
     }).format(d);
+  }
+
+  function formatShortTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(d);
+  }
+
+  function formatGap(ms) {
+    const mins = Math.round(ms / 60000);
+    if (mins < 1) return '<1 phút';
+    if (mins < 60) return mins + ' phút';
+    const hrs = Math.round((mins / 60) * 10) / 10;
+    return hrs + ' giờ';
   }
 
   function formatPercent(part, total) {
@@ -149,15 +193,21 @@
     });
   }
 
-  // ==================== DATA ENRICHMENT & DEDUPE ====================
+  // ==================== ENRICH, TITLE CASE & 24H CROSS-DEPT DEDUPE ====================
   function isHrExcluded(hrStatus) {
     const norm = normalizeVi(hrStatus);
     return Boolean(norm && /(huy|trung|bo qua|xoa|khong tham gia|cancel|exclude|skip|invalid|dup)/.test(norm));
   }
 
+  function isHrKeepSeparate(hrStatus) {
+    const norm = normalizeVi(hrStatus);
+    return Boolean(norm && /(khac nguoi|giu|keep|separate|hop le)/.test(norm));
+  }
+
   function enrichRecords(rawRecords) {
     const list = (rawRecords || []).map(function (rec, idx) {
-      const fullName = String(rec.fullName || '').trim();
+      const rawName = String(rec.fullName || '').trim();
+      const fullName = toVietnameseTitleCase(rawName);
       const department = String(rec.department || '').trim();
       const role = String(rec.role || '').trim();
       const menu = String(rec.menu || '').trim();
@@ -170,6 +220,7 @@
         rowNumber: rec.rowNumber || idx + 2,
         timestamp: rec.timestamp || '',
         tsMs: isNaN(tsMs) ? 0 : tsMs,
+        rawFullName: rawName,
         fullName: fullName,
         normName: normalizeVi(fullName),
         role: role,
@@ -182,16 +233,20 @@
         hrStatus: hrStatus,
         hrNote: hrNote,
         isExcluded: isHrExcluded(hrStatus),
+        isKeepSeparate: isHrKeepSeparate(hrStatus),
         isSuperseded: false,
-        dupType: 'none',
+        dupType: 'none', // 'none' | 'same-dept-latest' | 'same-dept-older' | 'dept-changed-latest' | 'dept-changed-older' | 'cross-dept'
         dupNote: '',
       };
     });
 
-    const nonExcluded = list.filter(function (r) { return !r.isExcluded && r.normName; });
+    const candidates = list.filter(function (r) {
+      return !r.isExcluded && !r.isKeepSeparate && r.normName;
+    });
 
+    // Pass 1: Cùng Họ tên + Cùng Bộ phận -> luôn giữ lần nộp mới nhất
     const sameDeptGroups = new Map();
-    nonExcluded.forEach(function (r) {
+    candidates.forEach(function (r) {
       const key = r.normName + '||' + r.normDept;
       if (!sameDeptGroups.has(key)) sameDeptGroups.set(key, []);
       sameDeptGroups.get(key).push(r);
@@ -202,7 +257,7 @@
       group.sort(function (a, b) { return (a.tsMs - b.tsMs) || (a.rowNumber - b.rowNumber); });
       const latest = group[group.length - 1];
       latest.dupType = 'same-dept-latest';
-      latest.dupNote = 'Nộp ' + group.length + ' lần (giữ bản mới nhất)';
+      latest.dupNote = 'Nộp ' + group.length + ' lần cùng phòng (giữ bản mới nhất)';
 
       for (let i = 0; i < group.length - 1; i++) {
         group[i].isSuperseded = true;
@@ -211,8 +266,9 @@
       }
     });
 
+    // Pass 2: Cùng Họ tên + KHÁC Bộ phận (xử lý trường hợp chọn nhầm bộ phận rồi nộp lại)
     const byName = new Map();
-    nonExcluded.forEach(function (r) {
+    candidates.forEach(function (r) {
       if (r.isSuperseded) return;
       if (!byName.has(r.normName)) byName.set(r.normName, []);
       byName.get(r.normName).push(r);
@@ -221,12 +277,42 @@
     byName.forEach(function (group) {
       const distinctDepts = new Set(group.map(function (r) { return r.normDept; }));
       if (distinctDepts.size <= 1) return;
-      group.forEach(function (r) {
-        if (r.dupType === 'none') {
-          r.dupType = 'cross-dept';
-          r.dupNote = 'Trùng tên ở ' + distinctDepts.size + ' bộ phận';
+      group.sort(function (a, b) { return (a.tsMs - b.tsMs) || (a.rowNumber - b.rowNumber); });
+
+      let anyReplaced = false;
+      for (let i = 0; i < group.length - 1; i++) {
+        const prev = group[i];
+        const next = group[i + 1];
+        const gapMs = (next.tsMs && prev.tsMs) ? Math.abs(next.tsMs - prev.tsMs) : Infinity;
+
+        if (gapMs <= CROSS_DEPT_WINDOW_MS) {
+          prev.isSuperseded = true;
+          prev.dupType = 'dept-changed-older';
+          prev.dupNote = 'Đổi sang ' + next.department + ' sau ' + formatGap(gapMs) + ' (dòng #' + next.rowNumber + ')';
+
+          next.dupType = 'dept-changed-latest';
+          next.dupNote = 'Đổi từ ' + prev.department + ' (giữ bản mới nhất)';
+          anyReplaced = true;
         }
-      });
+      }
+
+      // Nếu còn >= 2 bản sống khác phòng cách nhau > 24 giờ -> giữ cả 2 nhưng gắn cảnh báo nhẹ
+      const survivors = group.filter(function (r) { return !r.isSuperseded; });
+      if (survivors.length > 1) {
+        survivors.forEach(function (r) {
+          if (r.dupType === 'none') {
+            r.dupType = 'cross-dept';
+            r.dupNote = 'Trùng tên khác phòng (>24 giờ, giữ cả ' + survivors.length + ')';
+          }
+        });
+      } else if (!anyReplaced && group.length > 1) {
+        group.forEach(function (r) {
+          if (r.dupType === 'none') {
+            r.dupType = 'cross-dept';
+            r.dupNote = 'Trùng tên khác phòng';
+          }
+        });
+      }
     });
 
     return list;
@@ -242,7 +328,6 @@
 
   function getDepartmentStats(validRecords) {
     const map = new Map();
-
     ORG.ALL_DEPARTMENTS.forEach(function (dept) {
       const div = ORG.getDivisionForDepartment(dept);
       map.set(dept, {
@@ -250,13 +335,8 @@
         divisionId: div.id,
         divisionName: div.name,
         divisionShort: div.shortName,
-        total: 0,
-        savory: 0,
-        veg: 0,
-        cbnv: 0,
-        ctv: 0,
-        thuviec: 0,
-        huutri: 0,
+        total: 0, savory: 0, veg: 0,
+        cbnv: 0, ctv: 0, thuviec: 0, huutri: 0,
         isOfficial: true,
       });
     });
@@ -270,13 +350,8 @@
           divisionId: div.id,
           divisionName: div.name,
           divisionShort: div.shortName,
-          total: 0,
-          savory: 0,
-          veg: 0,
-          cbnv: 0,
-          ctv: 0,
-          thuviec: 0,
-          huutri: 0,
+          total: 0, savory: 0, veg: 0,
+          cbnv: 0, ctv: 0, thuviec: 0, huutri: 0,
           isOfficial: false,
         });
       }
@@ -284,7 +359,6 @@
       stat.total += 1;
       if (r.menu === 'Ăn mặn') stat.savory += 1;
       else if (r.menu === 'Ăn chay') stat.veg += 1;
-
       if (r.role === ROLE_KEYS.CBNV) stat.cbnv += 1;
       else if (r.role === ROLE_KEYS.CTV) stat.ctv += 1;
       else if (r.role === ROLE_KEYS.THUVIEC) stat.thuviec += 1;
@@ -292,6 +366,180 @@
     });
 
     return Array.from(map.values());
+  }
+
+  // ==================== PROXIMITY-BASED TABLE SEATING ALGORITHM ====================
+  function buildSeatingPlan(validRecords, seatsPerTable) {
+    const capacity = Math.max(6, Math.min(16, Number(seatsPerTable) || 10));
+    const divOrder = {};
+    ORG.DIVISIONS.forEach(function (d, idx) { divOrder[d.id] = idx; });
+
+    // 1. Gom theo Bộ phận, sắp xếp theo thời gian nộp để giữ nhóm đăng ký sát giờ ngồi cạnh nhau
+    const byDept = new Map();
+    validRecords.forEach(function (r) {
+      const key = r.department || '(Chưa chọn)';
+      if (!byDept.has(key)) byDept.set(key, []);
+      byDept.get(key).push(r);
+    });
+
+    const fullTables = [];
+    const remaindersByDiv = new Map();
+
+    byDept.forEach(function (members, deptName) {
+      const sorted = members.slice().sort(function (a, b) {
+        return (a.tsMs - b.tsMs) || (a.rowNumber - b.rowNumber);
+      });
+
+      // Gắn nhãn cụm đăng ký sát giờ (<= 3 phút) trong cùng bộ phận
+      let clusterIdx = 0;
+      const tagged = sorted.map(function (person, i) {
+        const prev = i > 0 ? sorted[i - 1] : null;
+        const gapPrev = (prev && person.tsMs && prev.tsMs) ? Math.abs(person.tsMs - prev.tsMs) : Infinity;
+        if (gapPrev > PROXIMITY_CLUSTER_MS) clusterIdx += 1;
+        return {
+          person: person,
+          clusterKey: deptName + '#' + clusterIdx,
+        };
+      });
+
+      const clusterSizes = {};
+      tagged.forEach(function (t) { clusterSizes[t.clusterKey] = (clusterSizes[t.clusterKey] || 0) + 1; });
+      const annotated = tagged.map(function (t) {
+        return {
+          person: t.person,
+          inCluster: clusterSizes[t.clusterKey] >= 2,
+          clusterSize: clusterSizes[t.clusterKey],
+        };
+      });
+
+      const div = ORG.getDivisionForDepartment(deptName);
+      let cursor = 0;
+      let deptTablePart = 1;
+      while (annotated.length - cursor >= capacity) {
+        const chunk = annotated.slice(cursor, cursor + capacity);
+        fullTables.push({
+          divisionId: div.id,
+          divisionShort: div.shortName,
+          divisionOrder: divOrder[div.id] != null ? divOrder[div.id] : 99,
+          primaryDept: deptName,
+          deptPart: deptTablePart,
+          isMixed: false,
+          members: chunk,
+        });
+        cursor += capacity;
+        deptTablePart += 1;
+      }
+
+      if (cursor < annotated.length) {
+        const rem = annotated.slice(cursor);
+        if (!remaindersByDiv.has(div.id)) remaindersByDiv.set(div.id, []);
+        remaindersByDiv.get(div.id).push({
+          divisionId: div.id,
+          divisionShort: div.shortName,
+          divisionOrder: divOrder[div.id] != null ? divOrder[div.id] : 99,
+          department: deptName,
+          members: rem,
+        });
+      }
+    });
+
+    // 2. Ghép phần dư trong CÙNG KHỐI bằng First-Fit Decreasing (không xé lẻ nhóm bộ phận)
+    const divPackedTables = [];
+    remaindersByDiv.forEach(function (chunks, divId) {
+      chunks.sort(function (a, b) { return b.members.length - a.members.length; });
+      const bins = [];
+
+      chunks.forEach(function (chunk) {
+        let placed = false;
+        for (let i = 0; i < bins.length; i++) {
+          if (bins[i].members.length + chunk.members.length <= capacity) {
+            bins[i].members = bins[i].members.concat(chunk.members);
+            bins[i].depts.push(chunk.department);
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          bins.push({
+            divisionId: divId,
+            divisionShort: chunk.divisionShort,
+            divisionOrder: chunk.divisionOrder,
+            depts: [chunk.department],
+            members: chunk.members.slice(),
+          });
+        }
+      });
+
+      bins.forEach(function (b) { divPackedTables.push(b); });
+    });
+
+    // 3. Ghép thêm các bàn quá lẻ (<= nửa bàn) giữa các Khối gần nhau để tránh bàn trống nhiều ghế
+    const finalizedPartial = [];
+    const tinyBins = [];
+    divPackedTables.forEach(function (b) {
+      if (b.members.length <= Math.floor(capacity / 2)) tinyBins.push(b);
+      else finalizedPartial.push(b);
+    });
+
+    tinyBins.sort(function (a, b) { return b.members.length - a.members.length; });
+    const crossBins = [];
+    tinyBins.forEach(function (tb) {
+      let placed = false;
+      for (let i = 0; i < crossBins.length; i++) {
+        if (crossBins[i].members.length + tb.members.length <= capacity) {
+          crossBins[i].members = crossBins[i].members.concat(tb.members);
+          crossBins[i].depts = crossBins[i].depts.concat(tb.depts);
+          if (crossBins[i].divisionId !== tb.divisionId) {
+            crossBins[i].divisionShort = 'Ghép liên khối';
+          }
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) crossBins.push(tb);
+    });
+
+    const allTables = fullTables.concat(
+      finalizedPartial.concat(crossBins).map(function (b) {
+        const uniqueDepts = Array.from(new Set(b.depts));
+        return {
+          divisionId: b.divisionId,
+          divisionShort: b.divisionShort,
+          divisionOrder: b.divisionOrder,
+          primaryDept: uniqueDepts.length === 1 ? uniqueDepts[0] : uniqueDepts.join(' + '),
+          isMixed: uniqueDepts.length > 1,
+          members: b.members,
+        };
+      })
+    );
+
+    // Sắp xếp bàn theo Khối -> tên bộ phận -> thứ tự phần
+    allTables.sort(function (a, b) {
+      if (a.divisionOrder !== b.divisionOrder) return a.divisionOrder - b.divisionOrder;
+      if (a.isMixed !== b.isMixed) return a.isMixed ? 1 : -1;
+      const cmp = a.primaryDept.localeCompare(b.primaryDept, 'vi');
+      if (cmp !== 0) return cmp;
+      return (a.deptPart || 0) - (b.deptPart || 0);
+    });
+
+    return allTables.map(function (t, idx) {
+      const vegCount = t.members.filter(function (m) { return m.person.menu === 'Ăn chay'; }).length;
+      const savoryCount = t.members.length - vegCount;
+      const clusterCount = t.members.filter(function (m) { return m.inCluster; }).length;
+      return {
+        tableNo: idx + 1,
+        label: 'Bàn ' + String(idx + 1).padStart(2, '0'),
+        divisionId: t.divisionId,
+        divisionShort: t.divisionShort,
+        title: t.primaryDept,
+        isMixed: t.isMixed,
+        capacity: capacity,
+        savoryCount: savoryCount,
+        vegCount: vegCount,
+        clusterCount: clusterCount,
+        members: t.members,
+      };
+    });
   }
 
   // ==================== API & AUTH ====================
@@ -390,12 +638,26 @@
     $('pin-input').focus();
   }
 
-  // ==================== FILTER DROPDOWNS ====================
+  // ==================== NAVIGATION & DROPDOWNS ====================
+  function switchMainTab(tabName) {
+    state.activeTab = tabName;
+    ['overview', 'directory', 'seating'].forEach(function (t) {
+      const btn = $('nav-' + t);
+      const panel = $('panel-' + t);
+      const active = t === tabName;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+      panel.classList.toggle('hidden', !active);
+    });
+  }
+
   function populateFilterDropdowns() {
     const deptSel = $('filter-dept');
     const roleSel = $('filter-role');
+    const seatDivSel = $('seating-division');
     const prevDept = state.filters.department;
     const prevRole = state.filters.role;
+    const prevSeatDiv = state.seatingFilters.division;
 
     const officialSet = new Set(ORG.ALL_DEPARTMENTS);
     const extraDepts = Array.from(new Set(
@@ -427,23 +689,30 @@
         return '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + '</option>';
       }).join('');
 
+    seatDivSel.innerHTML = '<option value="">Tất cả Khối</option>' +
+      ORG.DIVISIONS.map(function (d) {
+        return '<option value="' + escapeHtml(d.id) + '">' + escapeHtml(d.name) + '</option>';
+      }).join('');
+
     deptSel.value = prevDept;
     roleSel.value = prevRole;
+    seatDivSel.value = prevSeatDiv;
   }
 
-  // ==================== RENDERING ====================
+  // ==================== RENDER PIPELINE ====================
   function renderAll() {
     const valid = getValidRecords();
     const deptStats = getDepartmentStats(valid);
+    const seatingPlan = buildSeatingPlan(valid, state.seatsPerTable);
 
     renderHeader();
-    renderSummaryStrip(valid, deptStats);
-    renderDivisionFilters(deptStats);
+    renderSummaryStrip(valid, deptStats, seatingPlan);
     renderPlot1Departments(valid, deptStats);
     renderPlot2Roles(valid);
     renderPlot3Menu(valid, deptStats);
     renderStatusTabs();
     renderTable();
+    renderSeatingPlan(seatingPlan);
   }
 
   function renderHeader() {
@@ -455,12 +724,11 @@
     $('last-sync-text').textContent = formatDateTime(state.rawPayload && state.rawPayload.generatedAt);
   }
 
-  function renderSummaryStrip(valid, deptStats) {
+  function renderSummaryStrip(valid, deptStats, seatingPlan) {
     const total = valid.length;
     const rawTotal = state.enrichedRecords.length;
     const savory = valid.filter(function (r) { return r.menu === 'Ăn mặn'; }).length;
     const veg = valid.filter(function (r) { return r.menu === 'Ăn chay'; }).length;
-    const totalTables = Math.ceil(savory / SEATS_PER_TABLE) + (veg > 0 ? Math.ceil(veg / SEATS_PER_TABLE) : 0);
 
     const official = deptStats.filter(function (d) { return d.isOfficial; });
     const covered = official.filter(function (d) { return d.total > 0; }).length;
@@ -470,86 +738,128 @@
     const superseded = state.enrichedRecords.filter(function (r) { return !r.isExcluded && r.isSuperseded; }).length;
 
     $('stat-total').textContent = total.toLocaleString('vi-VN');
-    $('stat-total-sub').textContent = rawTotal + ' lượt gốc' + (superseded > 0 ? ' · ' + superseded + ' trùng cũ đã lọc' : '');
+    $('stat-total-sub').textContent = rawTotal + ' lượt gốc' + (superseded > 0 ? ' · Đã lọc ' + superseded + ' bản trùng/đổi phòng' : '');
 
-    $('stat-tables').textContent = '~' + totalTables + ' bàn';
-    $('stat-menu-sub').textContent = savory + ' mặn · ' + veg + ' chay';
+    $('stat-tables').textContent = seatingPlan.length + ' bàn';
+    $('stat-menu-sub').textContent = savory + ' mặn · ' + veg + ' chay (' + state.seatsPerTable + '/bàn)';
 
     $('stat-coverage').textContent = covered + ' / ' + official.length;
     $('stat-zero-sub').textContent = zeroCount > 0 ? zeroCount + ' đơn vị chưa đăng ký' : '100% đơn vị đã ĐK';
     $('zero-count-badge').textContent = String(zeroCount);
 
     $('stat-dup').textContent = String(dupRows);
-    $('stat-dup-sub').textContent = dupRows > 0 ? 'Nhấn để đối soát trong bảng' : 'Không có trùng lặp';
+    $('stat-dup-sub').textContent = dupRows > 0 ? 'Nhấn mở mục rà soát trùng' : 'Không có trùng lặp';
+
+    $('nav-count-valid').textContent = String(total);
+    $('nav-count-tables').textContent = seatingPlan.length + ' bàn';
   }
 
-  // ==================== PLOT 1: BỘ PHẬN ====================
-  function renderDivisionFilters(deptStats) {
-    const container = $('division-filters');
-    const items = [{ id: 'ALL', label: 'Tất cả' }].concat(
-      ORG.DIVISIONS.map(function (d) {
-        const sum = deptStats.filter(function (s) { return s.divisionId === d.id; }).reduce(function (a, b) { return a + b.total; }, 0);
-        return { id: d.id, label: d.shortName + ' (' + sum + ')' };
-      })
-    );
-
-    container.innerHTML = items.map(function (item) {
-      const active = state.activeDivision === item.id;
-      return '<button type="button" class="filter-pill' + (active ? ' is-active' : '') + '" data-div-filter="' + escapeHtml(item.id) + '" aria-pressed="' + active + '">' +
-        escapeHtml(item.label) + '</button>';
-    }).join('');
-
-    container.querySelectorAll('[data-div-filter]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        state.activeDivision = btn.getAttribute('data-div-filter');
-        const v = getValidRecords();
-        const stats = getDepartmentStats(v);
-        renderDivisionFilters(stats);
-        renderPlot1Departments(v, stats);
-      });
-    });
-  }
-
+  // ==================== PLOT 1: BỘ PHẬN (5 KHỐI / TOP 10 / 31) ====================
   function renderPlot1Departments(valid, deptStats) {
-    const container = $('dept-list');
-    const visible = deptStats.filter(function (d) {
-      return state.activeDivision === 'ALL' || d.divisionId === state.activeDivision;
-    });
-
-    visible.sort(function (a, b) {
-      return (b.total - a.total) || a.department.localeCompare(b.department, 'vi');
-    });
-
+    const container = $('dept-plot');
+    const drillBar = $('dept-drill-bar');
     const hintEl = $('dept-view-hint');
-    if (state.activeDivision === 'ALL') {
-      hintEl.textContent = 'Hiển thị ' + visible.length + ' bộ phận (nhấn vào bộ phận để lọc danh sách bên dưới)';
-    } else {
-      const divObj = ORG.DIVISIONS.find(function (d) { return d.id === state.activeDivision; });
-      hintEl.textContent = (divObj ? divObj.name : '') + ' · ' + visible.length + ' phòng (nhấn để lọc danh sách bên dưới)';
-    }
-
-    const maxCount = Math.max(1, visible.reduce(function (m, d) { return Math.max(m, d.total); }, 0));
     const grandTotal = valid.length;
 
-    container.innerHTML = visible.map(function (d) {
-      const isSelected = state.filters.department === d.department;
-      const isZero = d.total === 0;
-      const savoryW = (d.savory / maxCount) * 100;
-      const vegW = (d.veg / maxCount) * 100;
+    // Cập nhật trạng thái nút chế độ
+    document.querySelectorAll('[data-dept-mode]').forEach(function (btn) {
+      const active = !state.drillDivision && state.deptMode === btn.getAttribute('data-dept-mode');
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
 
+    // Chế độ mặc định: 5 Khối (gọn, thoáng, không bị quá tải thị giác)
+    if (state.deptMode === 'divisions' && !state.drillDivision) {
+      drillBar.classList.add('hidden');
+      container.classList.remove('is-two-col');
+      hintEl.textContent = 'Tổng hợp theo 5 Khối · Nhấn vào từng Khối để xem chi tiết các phòng trực thuộc';
+
+      const divRows = ORG.DIVISIONS.map(function (div) {
+        const depts = deptStats.filter(function (d) { return d.divisionId === div.id; });
+        return {
+          id: div.id,
+          name: div.name,
+          total: depts.reduce(function (s, d) { return s + d.total; }, 0),
+          savory: depts.reduce(function (s, d) { return s + d.savory; }, 0),
+          veg: depts.reduce(function (s, d) { return s + d.veg; }, 0),
+          activeRooms: depts.filter(function (d) { return d.total > 0; }).length,
+          totalRooms: depts.length,
+        };
+      }).sort(function (a, b) { return b.total - a.total; });
+
+      const maxVal = Math.max(1, divRows.reduce(function (m, d) { return Math.max(m, d.total); }, 0));
+
+      container.innerHTML = divRows.map(function (d) {
+        const sW = (d.savory / maxVal) * 100;
+        const vW = (d.veg / maxVal) * 100;
+        const meta = d.activeRooms + '/' + d.totalRooms + ' bộ phận có ĐK · ' + d.savory + ' mặn' + (d.veg > 0 ? ', ' + d.veg + ' chay' : '');
+        return '<button type="button" class="dept-row" data-drill-div="' + escapeHtml(d.id) + '">' +
+          '<span class="dept-name-wrap">' +
+            '<span class="dept-name">' + escapeHtml(d.name) + '</span>' +
+            '<span class="dept-meta">' + escapeHtml(meta) + '</span>' +
+          '</span>' +
+          '<span class="bar-track" aria-hidden="true">' +
+            '<span class="bar-seg-savory" style="width:' + sW.toFixed(1) + '%"></span>' +
+            '<span class="bar-seg-veg" style="width:' + vW.toFixed(1) + '%"></span>' +
+          '</span>' +
+          '<span class="dept-val-group">' +
+            '<span class="dept-count">' + d.total + '</span>' +
+            '<span class="dept-pct">' + formatPercent(d.total, grandTotal) + '</span>' +
+          '</span>' +
+        '</button>';
+      }).join('');
+
+      container.querySelectorAll('[data-drill-div]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          state.drillDivision = btn.getAttribute('data-drill-div');
+          const v = getValidRecords();
+          renderPlot1Departments(v, getDepartmentStats(v));
+        });
+      });
+      return;
+    }
+
+    // Chế độ phòng ban: drill-down 1 Khối, Top 10, hoặc Tất cả 31
+    let visible = deptStats.slice();
+    if (state.drillDivision) {
+      const divObj = ORG.DIVISIONS.find(function (d) { return d.id === state.drillDivision; });
+      visible = visible.filter(function (d) { return d.divisionId === state.drillDivision; });
+      drillBar.classList.remove('hidden');
+      $('dept-drill-label').textContent = (divObj ? divObj.name : '') + ' (' + visible.length + ' bộ phận)';
+      container.classList.remove('is-two-col');
+      hintEl.textContent = 'Nhấn vào bất kỳ bộ phận nào để mở danh sách nhân sự tương ứng';
+    } else {
+      drillBar.classList.add('hidden');
+      visible.sort(function (a, b) { return (b.total - a.total) || a.department.localeCompare(b.department, 'vi'); });
+      if (state.deptMode === 'top10') {
+        visible = visible.filter(function (d) { return d.total > 0; }).slice(0, 10);
+        container.classList.remove('is-two-col');
+        hintEl.textContent = '10 bộ phận có số lượng đăng ký cao nhất · Nhấn để xem danh sách nhân sự';
+      } else {
+        container.classList.add('is-two-col');
+        hintEl.textContent = 'Toàn bộ ' + visible.length + ' bộ phận (ô vàng là đơn vị chưa có đăng ký)';
+      }
+    }
+
+    visible.sort(function (a, b) { return (b.total - a.total) || a.department.localeCompare(b.department, 'vi'); });
+    const maxCount = Math.max(1, visible.reduce(function (m, d) { return Math.max(m, d.total); }, 0));
+
+    container.innerHTML = visible.map(function (d) {
+      const isZero = d.total === 0;
+      const sW = (d.savory / maxCount) * 100;
+      const vW = (d.veg / maxCount) * 100;
       const meta = d.total > 0
         ? d.divisionShort + ' · ' + d.savory + ' mặn' + (d.veg > 0 ? ', ' + d.veg + ' chay' : '')
         : d.divisionShort;
 
-      const cls = 'dept-row' + (isZero ? ' is-zero' : '') + (isSelected ? ' is-selected' : '');
-      return '<button type="button" class="' + cls + '" data-dept-pick="' + escapeHtml(d.department) + '">' +
+      return '<button type="button" class="dept-row' + (isZero ? ' is-zero' : '') + '" data-dept-open="' + escapeHtml(d.department) + '">' +
         '<span class="dept-name-wrap">' +
           '<span class="dept-name">' + escapeHtml(d.department) + '</span>' +
           '<span class="dept-meta">' + escapeHtml(meta) + '</span>' +
         '</span>' +
         '<span class="bar-track" aria-hidden="true">' +
-          '<span class="bar-seg-savory" style="width:' + savoryW.toFixed(1) + '%"></span>' +
-          '<span class="bar-seg-veg" style="width:' + vegW.toFixed(1) + '%"></span>' +
+          '<span class="bar-seg-savory" style="width:' + sW.toFixed(1) + '%"></span>' +
+          '<span class="bar-seg-veg" style="width:' + vW.toFixed(1) + '%"></span>' +
         '</span>' +
         '<span class="dept-val-group">' +
           (isZero
@@ -559,14 +869,17 @@
       '</button>';
     }).join('');
 
-    container.querySelectorAll('[data-dept-pick]').forEach(function (btn) {
+    container.querySelectorAll('[data-dept-open]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        const dept = btn.getAttribute('data-dept-pick');
-        state.filters.department = state.filters.department === dept ? '' : dept;
+        state.filters.department = btn.getAttribute('data-dept-open');
+        state.filters.role = '';
+        state.filters.menu = '';
+        state.filters.status = 'active';
         state.page = 1;
         syncFilterInputs();
-        renderAll();
-        $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        renderStatusTabs();
+        renderTable();
+        switchMainTab('directory');
       });
     });
   }
@@ -588,8 +901,7 @@
 
     container.innerHTML = rows.map(function (item) {
       const pct = total ? (item.count / total) * 100 : 0;
-      const isSelected = state.filters.role === item.name;
-      return '<button type="button" class="role-row' + (isSelected ? ' is-selected' : '') + '" data-role-pick="' + escapeHtml(item.name) + '">' +
+      return '<button type="button" class="role-row" data-role-open="' + escapeHtml(item.name) + '">' +
         '<div class="role-top">' +
           '<span class="role-name">' + escapeHtml(item.name) + '</span>' +
           '<span class="role-stats"><strong>' + item.count + '</strong> (' + formatPercent(item.count, total) + ')</span>' +
@@ -598,14 +910,17 @@
       '</button>';
     }).join('');
 
-    container.querySelectorAll('[data-role-pick]').forEach(function (btn) {
+    container.querySelectorAll('[data-role-open]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        const role = btn.getAttribute('data-role-pick');
-        state.filters.role = state.filters.role === role ? '' : role;
+        state.filters.role = btn.getAttribute('data-role-open');
+        state.filters.department = '';
+        state.filters.menu = '';
+        state.filters.status = 'active';
         state.page = 1;
         syncFilterInputs();
-        renderAll();
-        $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        renderStatusTabs();
+        renderTable();
+        switchMainTab('directory');
       });
     });
   }
@@ -617,17 +932,15 @@
     const savory = valid.filter(function (r) { return r.menu === 'Ăn mặn'; }).length;
     const veg = valid.filter(function (r) { return r.menu === 'Ăn chay'; }).length;
 
-    const r = 54;
+    const r = 56;
     const circ = 2 * Math.PI * r;
     const savoryLen = total ? (savory / total) * circ : 0;
     const vegLen = total ? (veg / total) * circ : 0;
 
-    const savoryTables = Math.ceil(savory / SEATS_PER_TABLE);
     const vegDepts = deptStats.filter(function (d) { return d.veg > 0; }).sort(function (a, b) { return b.veg - a.veg; });
-
     const vegStripHtml = vegDepts.length
       ? '<div class="veg-strip">' +
-          '<span>Vị trí ăn chay:</span>' +
+          '<span>Đơn vị có ăn chay:</span>' +
           vegDepts.map(function (d) {
             return '<button type="button" class="veg-chip" data-veg-dept="' + escapeHtml(d.department) + '">' +
               '<span>' + escapeHtml(d.department) + '</span><strong>' + d.veg + '</strong>' +
@@ -638,41 +951,44 @@
 
     container.innerHTML =
       '<div class="menu-donut-wrap">' +
-        '<svg class="donut-svg" viewBox="0 0 148 148" role="img" aria-label="Biểu đồ tỷ lệ Ăn mặn và Ăn chay">' +
-          '<circle cx="74" cy="74" r="' + r + '" fill="none" stroke="#ece9e3" stroke-width="18"></circle>' +
+        '<svg class="donut-svg" viewBox="0 0 152 152" role="img" aria-label="Biểu đồ tỷ lệ Ăn mặn và Ăn chay">' +
+          '<circle cx="76" cy="76" r="' + r + '" fill="none" stroke="#ece9e3" stroke-width="18"></circle>' +
           (savoryLen > 0
-            ? '<circle cx="74" cy="74" r="' + r + '" fill="none" stroke="#9b1c1c" stroke-width="18" ' +
-              'stroke-dasharray="' + savoryLen.toFixed(2) + ' ' + circ.toFixed(2) + '" transform="rotate(-90 74 74)"></circle>'
+            ? '<circle cx="76" cy="76" r="' + r + '" fill="none" stroke="#9b1c1c" stroke-width="18" ' +
+              'stroke-dasharray="' + savoryLen.toFixed(2) + ' ' + circ.toFixed(2) + '" transform="rotate(-90 76 76)"></circle>'
             : '') +
           (vegLen > 0
-            ? '<circle cx="74" cy="74" r="' + r + '" fill="none" stroke="#157347" stroke-width="18" ' +
+            ? '<circle cx="76" cy="76" r="' + r + '" fill="none" stroke="#157347" stroke-width="18" ' +
               'stroke-dasharray="' + vegLen.toFixed(2) + ' ' + circ.toFixed(2) + '" ' +
-              'stroke-dashoffset="' + (-savoryLen).toFixed(2) + '" transform="rotate(-90 74 74)"></circle>'
+              'stroke-dashoffset="' + (-savoryLen).toFixed(2) + '" transform="rotate(-90 76 76)"></circle>'
             : '') +
-          '<text x="74" y="70" text-anchor="middle" font-size="22" font-weight="700" fill="#18181b">' + total + '</text>' +
-          '<text x="74" y="88" text-anchor="middle" font-size="11" fill="#71717a">người</text>' +
+          '<text x="76" y="72" text-anchor="middle" font-size="22" font-weight="700" fill="#18181b">' + total + '</text>' +
+          '<text x="76" y="90" text-anchor="middle" font-size="11" fill="#71717a">người</text>' +
         '</svg>' +
         '<div class="menu-legend">' +
-          '<button type="button" class="menu-item' + (state.filters.menu === 'Ăn mặn' ? ' is-selected' : '') + '" data-menu-pick="Ăn mặn">' +
-            '<span class="menu-item-left"><span class="swatch is-savory"></span><span><span class="menu-item-title">Ăn mặn</span><span class="menu-item-sub">~' + savoryTables + ' bàn (' + SEATS_PER_TABLE + ' khách/bàn)</span></span></span>' +
+          '<button type="button" class="menu-item" data-menu-open="Ăn mặn">' +
+            '<span class="menu-item-left"><span class="swatch is-savory"></span><span><span class="menu-item-title">Ăn mặn</span><span class="menu-item-sub">Phục vụ tiêu chuẩn</span></span></span>' +
             '<span class="menu-item-right"><span class="menu-item-count">' + savory + '</span><span class="menu-item-pct">' + formatPercent(savory, total) + '</span></span>' +
           '</button>' +
-          '<button type="button" class="menu-item' + (state.filters.menu === 'Ăn chay' ? ' is-selected' : '') + '" data-menu-pick="Ăn chay">' +
-            '<span class="menu-item-left"><span class="swatch is-veg"></span><span><span class="menu-item-title text-veg">Ăn chay</span><span class="menu-item-sub">' + (veg > 0 ? veg + ' suất (' + vegDepts.length + ' đơn vị)' : 'Chưa có đăng ký') + '</span></span></span>' +
+          '<button type="button" class="menu-item" data-menu-open="Ăn chay">' +
+            '<span class="menu-item-left"><span class="swatch is-veg"></span><span><span class="menu-item-title text-veg">Ăn chay</span><span class="menu-item-sub">' + (veg > 0 ? 'Ngồi cùng đơn vị (' + vegDepts.length + ' phòng)' : 'Chưa có đăng ký') + '</span></span></span>' +
             '<span class="menu-item-right"><span class="menu-item-count text-veg">' + veg + '</span><span class="menu-item-pct">' + formatPercent(veg, total) + '</span></span>' +
           '</button>' +
         '</div>' +
       '</div>' +
       vegStripHtml;
 
-    container.querySelectorAll('[data-menu-pick]').forEach(function (btn) {
+    container.querySelectorAll('[data-menu-open]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        const menu = btn.getAttribute('data-menu-pick');
-        state.filters.menu = state.filters.menu === menu ? '' : menu;
+        state.filters.menu = btn.getAttribute('data-menu-open');
+        state.filters.department = '';
+        state.filters.role = '';
+        state.filters.status = 'active';
         state.page = 1;
         syncFilterInputs();
-        renderAll();
-        $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        renderStatusTabs();
+        renderTable();
+        switchMainTab('directory');
       });
     });
 
@@ -680,16 +996,18 @@
       btn.addEventListener('click', function () {
         state.filters.department = btn.getAttribute('data-veg-dept');
         state.filters.menu = 'Ăn chay';
+        state.filters.role = '';
         state.filters.status = 'active';
         state.page = 1;
         syncFilterInputs();
-        renderAll();
-        $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        renderStatusTabs();
+        renderTable();
+        switchMainTab('directory');
       });
     });
   }
 
-  // ==================== DETAIL TABLE ====================
+  // ==================== TAB 2: DETAIL TABLE ====================
   function renderStatusTabs() {
     $('tab-count-active').textContent = String(getValidRecords().length);
     $('tab-count-dup').textContent = String(state.enrichedRecords.filter(function (r) { return !r.isExcluded && r.dupType !== 'none'; }).length);
@@ -732,6 +1050,12 @@
 
   function renderStatusBadge(r) {
     if (r.isExcluded) return '<span class="badge badge-excluded">HR hủy/bỏ</span>';
+    if (r.dupType === 'dept-changed-older') {
+      return '<span class="badge badge-dup-high">Đổi bộ phận (bản cũ)</span><span class="row-subtext">' + escapeHtml(r.dupNote) + '</span>';
+    }
+    if (r.dupType === 'dept-changed-latest') {
+      return '<span class="badge badge-dup-high">Đổi bộ phận (giữ mới)</span><span class="row-subtext">' + escapeHtml(r.dupNote) + '</span>';
+    }
     if (r.dupType === 'same-dept-older') {
       return '<span class="badge badge-dup-high">Trùng cũ (đã loại)</span><span class="row-subtext">' + escapeHtml(r.dupNote) + '</span>';
     }
@@ -739,7 +1063,7 @@
       return '<span class="badge badge-dup-high">Bản mới nhất</span><span class="row-subtext">' + escapeHtml(r.dupNote) + '</span>';
     }
     if (r.dupType === 'cross-dept') {
-      return '<span class="badge badge-dup-name">Trùng tên khác phòng</span>';
+      return '<span class="badge badge-dup-name">Trùng tên khác phòng</span><span class="row-subtext">' + escapeHtml(r.dupNote) + '</span>';
     }
     return '<span class="badge badge-ok">Hợp lệ</span>';
   }
@@ -795,6 +1119,72 @@
     $('filter-dept').value = state.filters.department;
     $('filter-role').value = state.filters.role;
     $('filter-menu').value = state.filters.menu;
+  }
+
+  // ==================== TAB 3: PROXIMITY SEATING ====================
+  function renderSeatingPlan(allTables) {
+    const sf = state.seatingFilters;
+    const q = normalizeVi(sf.search);
+
+    const visible = allTables.filter(function (t) {
+      if (sf.division && t.divisionId !== sf.division) return false;
+      if (sf.vegOnly && t.vegCount === 0) return false;
+      if (q) {
+        const tableHay = normalizeVi(t.label + ' ' + t.title + ' ' + t.divisionShort);
+        const memberMatch = t.members.some(function (m) {
+          return m.person.normName.indexOf(q) !== -1 || m.person.normDept.indexOf(q) !== -1;
+        });
+        if (tableHay.indexOf(q) === -1 && !memberMatch) return false;
+      }
+      return true;
+    });
+
+    const totalVegTables = allTables.filter(function (t) { return t.vegCount > 0; }).length;
+    $('seating-meta').innerHTML =
+      '<span>Hiển thị <strong>' + visible.length + '</strong> / ' + allTables.length + ' bàn (' + state.seatsPerTable + ' khách/bàn) · <strong>' + totalVegTables + '</strong> bàn có phục vụ suất Ăn chay</span>' +
+      '<span class="seating-legend"><span><span class="cluster-legend-mark"></span>Nhóm nộp sát giờ (&le; 3 phút)</span></span>';
+
+    const grid = $('seating-grid');
+    if (!visible.length) {
+      grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1">Không có bàn nào khớp điều kiện tìm kiếm.</div>';
+      return;
+    }
+
+    grid.innerHTML = visible.map(function (t) {
+      const itemsHtml = t.members.map(function (m, idx) {
+        const p = m.person;
+        const isVeg = p.menu === 'Ăn chay';
+        const isMatch = q && (p.normName.indexOf(q) !== -1 || p.normDept.indexOf(q) !== -1);
+        const cls = 'seat-item' + (m.inCluster ? ' is-cluster' : '') + (isMatch ? ' is-match' : '');
+        return '<li class="' + cls + '">' +
+          '<span class="seat-person">' +
+            '<span class="seat-num">' + String(idx + 1).padStart(2, '0') + '</span>' +
+            '<span class="seat-name-wrap">' +
+              '<span class="seat-name">' + escapeHtml(p.fullName) + '</span>' +
+              (t.isMixed ? '<span class="seat-dept-mini">' + escapeHtml(p.department) + '</span>' : '') +
+            '</span>' +
+          '</span>' +
+          '<span class="seat-right">' +
+            (isVeg ? '<span class="seat-veg-dot">Ăn chay</span>' : '') +
+            '<span class="seat-time" title="Giờ nộp biểu mẫu">' + escapeHtml(formatShortTime(p.timestamp)) + '</span>' +
+          '</span>' +
+        '</li>';
+      }).join('');
+
+      return '<article class="seat-card' + (t.vegCount > 0 ? ' has-veg' : '') + '">' +
+        '<div class="seat-card-head">' +
+          '<div>' +
+            '<h3 class="seat-card-title">' + escapeHtml(t.label) + ' · ' + escapeHtml(t.divisionShort) + '</h3>' +
+            '<p class="seat-card-dept">' + escapeHtml(t.title) + '</p>' +
+          '</div>' +
+          '<div class="seat-card-badges">' +
+            '<span class="seat-count-tag">' + t.members.length + '/' + t.capacity + '</span>' +
+            (t.vegCount > 0 ? '<span class="seat-veg-tag">' + t.savoryCount + ' mặn · ' + t.vegCount + ' chay</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<ol class="seat-list">' + itemsHtml + '</ol>' +
+      '</article>';
+    }).join('');
   }
 
   // ==================== ZERO-REGISTRATION MODAL ====================
@@ -869,16 +1259,21 @@
     showToast('Đã xuất ' + rows.length + ' bản ghi (.csv).');
   }
 
-  function exportDeptCsv() {
-    const stats = getDepartmentStats(getValidRecords());
-    const header = ['STT', 'Khối', 'Bộ phận', 'Tổng ĐK', 'CBNV', 'CTV', 'Thử việc', 'Hưu trí', 'Ăn mặn', 'Ăn chay', 'Bàn ước tính'];
+  function exportSeatingCsv() {
+    const tables = buildSeatingPlan(getValidRecords(), state.seatsPerTable);
+    const header = ['Số bàn', 'Khu vực / Khối', 'Ghế', 'Họ tên', 'Thành phần', 'Bộ phận', 'Thực đơn', 'Thời gian nộp', 'Nhóm nộp sát giờ'];
     const lines = [header.map(escapeCsv).join(',')];
-    stats.forEach(function (d, idx) {
-      const tables = d.total > 0 ? (d.total / SEATS_PER_TABLE).toFixed(1) : '0';
-      lines.push([idx + 1, d.divisionName, d.department, d.total, d.cbnv, d.ctv, d.thuviec, d.huutri, d.savory, d.veg, tables].map(escapeCsv).join(','));
+    tables.forEach(function (t) {
+      t.members.forEach(function (m, idx) {
+        const p = m.person;
+        lines.push([
+          t.label, t.divisionShort, idx + 1, p.fullName, p.role, p.department,
+          p.menu, formatDateTime(p.timestamp), m.inCluster ? 'Nhóm ' + m.clusterSize + ' người' : '',
+        ].map(escapeCsv).join(','));
+      });
     });
-    downloadBlob('\uFEFF' + lines.join('\r\n'), 'NHLH27_TongHopBoPhan_' + dateStamp() + '.csv', 'text/csv;charset=utf-8;');
-    showToast('Đã xuất tổng hợp 31 bộ phận (.csv).');
+    downloadBlob('\uFEFF' + lines.join('\r\n'), 'NHLH27_SoDoXepBan_' + dateStamp() + '.csv', 'text/csv;charset=utf-8;');
+    showToast('Đã xuất sơ đồ ' + tables.length + ' bàn (.csv).');
   }
 
   function buildXmlSheet(name, headers, rows) {
@@ -897,6 +1292,7 @@
   function exportMultiSheetExcel() {
     const valid = getValidRecords();
     const deptStats = getDepartmentStats(valid);
+    const tables = buildSeatingPlan(valid, state.seatsPerTable);
     const savory = valid.filter(function (r) { return r.menu === 'Ăn mặn'; }).length;
     const veg = valid.filter(function (r) { return r.menu === 'Ăn chay'; }).length;
 
@@ -904,17 +1300,26 @@
       return [idx + 1, r.rowNumber, formatDateTime(r.timestamp), r.fullName, r.role, r.department, r.divisionName, r.menu, [r.dupNote, r.hrNote].filter(Boolean).join(' | ')];
     });
     const sheet2 = deptStats.map(function (d, idx) {
-      return [idx + 1, d.divisionName, d.department, d.total, d.cbnv, d.ctv, d.thuviec, d.huutri, d.savory, d.veg, d.total > 0 ? Number((d.total / SEATS_PER_TABLE).toFixed(1)) : 0];
+      return [idx + 1, d.divisionName, d.department, d.total, d.cbnv, d.ctv, d.thuviec, d.huutri, d.savory, d.veg];
     });
     const sheet3 = [
-      ['Ăn mặn', savory, formatPercent(savory, valid.length), Math.ceil(savory / SEATS_PER_TABLE)],
-      ['Ăn chay', veg, formatPercent(veg, valid.length), veg > 0 ? Math.ceil(veg / SEATS_PER_TABLE) : 0],
-      ['TỔNG CỘNG', valid.length, '100%', Math.ceil(savory / SEATS_PER_TABLE) + (veg > 0 ? Math.ceil(veg / SEATS_PER_TABLE) : 0)],
-      ['', '', '', ''],
-      ['CHI TIẾT SUẤT ĂN CHAY THEO BỘ PHẬN', 'Số suất', 'Khối', ''],
+      ['Ăn mặn', savory, formatPercent(savory, valid.length)],
+      ['Ăn chay', veg, formatPercent(veg, valid.length)],
+      ['TỔNG CỘNG', valid.length, '100%'],
+      ['Tổng số bàn đề xuất (' + state.seatsPerTable + ' khách/bàn)', tables.length, ''],
+      ['', '', ''],
+      ['CHI TIẾT BÀN CÓ SUẤT ĂN CHAY', 'Số suất chay', 'Đơn vị'],
     ];
-    deptStats.filter(function (d) { return d.veg > 0; }).forEach(function (d) {
-      sheet3.push([d.department, d.veg, d.divisionShort, '']);
+    tables.filter(function (t) { return t.vegCount > 0; }).forEach(function (t) {
+      sheet3.push([t.label, t.vegCount, t.title]);
+    });
+
+    const sheet4 = [];
+    tables.forEach(function (t) {
+      t.members.forEach(function (m, idx) {
+        const p = m.person;
+        sheet4.push([t.label, idx + 1, p.fullName, p.department, p.divisionShort, p.menu, formatDateTime(p.timestamp), m.inCluster ? 'Cùng nhóm (' + m.clusterSize + ')' : '']);
+      });
     });
 
     const xml =
@@ -923,12 +1328,13 @@
       '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">\n' +
       '<Styles><Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#9B1C1C" ss:Pattern="Solid"/></Style></Styles>' +
       buildXmlSheet('Danh sach hop le', ['STT', 'Dòng Sheet', 'Thời gian', 'Họ tên', 'Thành phần', 'Bộ phận', 'Khối', 'Thực đơn', 'Ghi chú'], sheet1) +
-      buildXmlSheet('Ma tran 31 bo phan', ['STT', 'Khối', 'Bộ phận', 'Tổng ĐK', 'CBNV', 'CTV', 'Thử việc', 'Hưu trí', 'Ăn mặn', 'Ăn chay', 'Bàn (' + SEATS_PER_TABLE + '/bàn)'], sheet2) +
-      buildXmlSheet('Tong hop dat tiec', ['Hạng mục', 'Số lượng', 'Tỷ lệ / Khối', 'Số bàn ước tính'], sheet3) +
+      buildXmlSheet('Ma tran 31 bo phan', ['STT', 'Khối', 'Bộ phận', 'Tổng ĐK', 'CBNV', 'CTV', 'Thử việc', 'Hưu trí', 'Ăn mặn', 'Ăn chay'], sheet2) +
+      buildXmlSheet('Tong hop dat tiec', ['Hạng mục', 'Số lượng', 'Ghi chú'], sheet3) +
+      buildXmlSheet('So do xep ban', ['Bàn', 'Ghế', 'Họ tên', 'Bộ phận', 'Khối', 'Thực đơn', 'Thời gian nộp', 'Gần nhau'], sheet4) +
       '</Workbook>';
 
     downloadBlob(xml, 'NHLH27_BaoCaoBTC_' + dateStamp() + '.xls', 'application/vnd.ms-excel;charset=utf-8;');
-    showToast('Đã xuất file Excel 3 sheet.');
+    showToast('Đã xuất file Excel 4 sheet (gồm Sơ đồ xếp bàn).');
   }
 
   // ==================== EVENTS ====================
@@ -975,25 +1381,51 @@
       }
     });
 
+    // Primary 3-tab navigation
+    document.querySelectorAll('[data-main-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        switchMainTab(btn.getAttribute('data-main-tab'));
+      });
+    });
+
+    // Summary strip quick shortcuts
+    $('stat-seating-btn').addEventListener('click', function () { switchMainTab('seating'); });
     $('stat-coverage-btn').addEventListener('click', openZeroDialog);
     $('open-zero-btn').addEventListener('click', openZeroDialog);
     $('copy-reminder-btn').addEventListener('click', copyZeroReminderText);
-
     $('stat-dup-btn').addEventListener('click', function () {
       state.filters.status = 'duplicates';
       state.page = 1;
       renderStatusTabs();
       renderTable();
-      $('directory-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      switchMainTab('directory');
     });
 
+    // Plot 1 mode switch & drill back
+    document.querySelectorAll('[data-dept-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.deptMode = btn.getAttribute('data-dept-mode');
+        state.drillDivision = null;
+        const v = getValidRecords();
+        renderPlot1Departments(v, getDepartmentStats(v));
+      });
+    });
+    $('dept-drill-back').addEventListener('click', function () {
+      state.drillDivision = null;
+      const v = getValidRecords();
+      renderPlot1Departments(v, getDepartmentStats(v));
+    });
+
+    // Exports
     $('open-export-btn').addEventListener('click', function () { $('export-dialog').showModal(); });
     $('export-filtered-csv-btn').addEventListener('click', exportFilteredCsv);
+    $('export-seating-csv-btn').addEventListener('click', exportSeatingCsv);
     $('do-export-excel-btn').addEventListener('click', function () { exportMultiSheetExcel(); $('export-dialog').close(); });
     $('do-export-csv-filtered-btn').addEventListener('click', function () { exportFilteredCsv(); $('export-dialog').close(); });
-    $('do-export-csv-dept-btn').addEventListener('click', function () { exportDeptCsv(); $('export-dialog').close(); });
+    $('do-export-csv-seating-btn').addEventListener('click', function () { exportSeatingCsv(); $('export-dialog').close(); });
     $('do-print-btn').addEventListener('click', function () { $('export-dialog').close(); window.print(); });
 
+    // Directory status tabs & filters
     document.querySelectorAll('[data-status-tab]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         state.filters.status = btn.getAttribute('data-status-tab');
@@ -1004,9 +1436,9 @@
     });
 
     $('search-input').addEventListener('input', function (e) { state.filters.search = e.target.value; state.page = 1; renderTable(); });
-    $('filter-dept').addEventListener('change', function (e) { state.filters.department = e.target.value; state.page = 1; renderAll(); });
-    $('filter-role').addEventListener('change', function (e) { state.filters.role = e.target.value; state.page = 1; renderAll(); });
-    $('filter-menu').addEventListener('change', function (e) { state.filters.menu = e.target.value; state.page = 1; renderAll(); });
+    $('filter-dept').addEventListener('change', function (e) { state.filters.department = e.target.value; state.page = 1; renderTable(); });
+    $('filter-role').addEventListener('change', function (e) { state.filters.role = e.target.value; state.page = 1; renderTable(); });
+    $('filter-menu').addEventListener('change', function (e) { state.filters.menu = e.target.value; state.page = 1; renderTable(); });
 
     $('reset-filters-btn').addEventListener('click', function () {
       state.filters.search = '';
@@ -1015,7 +1447,7 @@
       state.filters.menu = '';
       state.page = 1;
       syncFilterInputs();
-      renderAll();
+      renderTable();
     });
 
     document.querySelectorAll('.sort-btn').forEach(function (btn) {
@@ -1029,12 +1461,37 @@
 
     $('prev-page-btn').addEventListener('click', function () { if (state.page > 1) { state.page -= 1; renderTable(); } });
     $('next-page-btn').addEventListener('click', function () { state.page += 1; renderTable(); });
+
+    // Seating controls
+    $('seating-search').addEventListener('input', function (e) {
+      state.seatingFilters.search = e.target.value;
+      renderSeatingPlan(buildSeatingPlan(getValidRecords(), state.seatsPerTable));
+    });
+    $('seating-division').addEventListener('change', function (e) {
+      state.seatingFilters.division = e.target.value;
+      renderSeatingPlan(buildSeatingPlan(getValidRecords(), state.seatsPerTable));
+    });
+    $('seating-veg-filter').addEventListener('change', function (e) {
+      state.seatingFilters.vegOnly = e.target.value === 'veg-only';
+      renderSeatingPlan(buildSeatingPlan(getValidRecords(), state.seatsPerTable));
+    });
+    $('seating-size').addEventListener('change', function (e) {
+      state.seatsPerTable = Number(e.target.value) || 10;
+      localStorage.setItem(STORAGE_KEYS.SEATS, String(state.seatsPerTable));
+      renderAll();
+    });
   }
 
   // ==================== INIT ====================
   async function init() {
     const savedUrl = localStorage.getItem(STORAGE_KEYS.API_URL);
     state.apiUrl = (savedUrl != null && savedUrl.trim() !== '') ? savedUrl.trim() : String(CONFIG.API_URL || '').trim();
+
+    const savedSeats = Number(localStorage.getItem(STORAGE_KEYS.SEATS));
+    if (savedSeats === 8 || savedSeats === 10 || savedSeats === 12) {
+      state.seatsPerTable = savedSeats;
+    }
+    $('seating-size').value = String(state.seatsPerTable);
 
     initDialogFallbacks();
     bindEvents();
