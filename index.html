@@ -159,11 +159,34 @@
     <main>
       <!-- ==================== TAB 1: TỔNG QUAN (3 BIỂU ĐỒ THOÁNG) ==================== -->
       <section id="panel-overview" class="tab-panel" role="tabpanel" aria-labelledby="nav-overview">
-        <!-- BIỂU ĐỒ 1: BỘ PHẬN -->
+        <!-- BIỂU ĐỒ 1 & 2: THÀNH PHẦN & THỰC ĐƠN -->
+        <div class="two-col-grid">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">1. Cơ cấu Thành phần</h2>
+                <p class="card-subtitle">Nhấn vào nhóm để lọc danh sách</p>
+              </div>
+            </div>
+            <div id="role-plot" class="role-plot"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">2. Cơ cấu Thực đơn</h2>
+                <p class="card-subtitle">Tỷ lệ đặt tiệc và vị trí đơn vị ăn chay</p>
+              </div>
+            </div>
+            <div id="menu-plot"></div>
+          </article>
+        </div>
+
+        <!-- BIỂU ĐỒ 3: BỘ PHẬN -->
         <article class="card">
           <div class="card-head">
             <div>
-              <h2 class="card-title">1. Phân bổ theo Bộ phận</h2>
+              <h2 class="card-title">3. Phân bổ theo Bộ phận</h2>
               <p id="dept-view-hint" class="card-subtitle">Nhấn vào từng Khối để xem chi tiết phòng ban, hoặc nhấn phòng ban để mở danh sách</p>
             </div>
 
@@ -187,29 +210,6 @@
 
           <div id="dept-plot" class="dept-plot"></div>
         </article>
-
-        <!-- BIỂU ĐỒ 2 & 3: THÀNH PHẦN & THỰC ĐƠN -->
-        <div class="two-col-grid">
-          <article class="card">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">2. Cơ cấu Thành phần</h2>
-                <p class="card-subtitle">Nhấn vào nhóm để lọc danh sách</p>
-              </div>
-            </div>
-            <div id="role-plot" class="role-plot"></div>
-          </article>
-
-          <article class="card">
-            <div class="card-head">
-              <div>
-                <h2 class="card-title">3. Cơ cấu Thực đơn</h2>
-                <p class="card-subtitle">Tỷ lệ đặt tiệc và vị trí đơn vị ăn chay</p>
-              </div>
-            </div>
-            <div id="menu-plot"></div>
-          </article>
-        </div>
       </section>
 
       <!-- ==================== TAB 2: DANH SÁCH CHI TIẾT ==================== -->
